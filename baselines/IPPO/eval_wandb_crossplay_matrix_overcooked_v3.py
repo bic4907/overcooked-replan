@@ -251,8 +251,41 @@ def parse_args(argv=None):
             "Defaults to a unique run directory under saves/crossplay/."
         ),
     )
+    parser.add_argument(
+        "--env-override",
+        help=(
+            "Comma-separated ENV_KWARGS=VALUE pairs applied to both runs' configs "
+            "before the environment is built, to score policies under a schedule "
+            "other than the one they trained on, e.g. "
+            "schedule_honeymoon_steps=75,schedule_change_prob=0.04."
+        ),
+    )
     add_adaptation_metric_args(parser)
     return parser.parse_args(argv)
+
+
+def parse_env_override(value):
+    """``"a=1,b=0.5"`` -> {"a": 1, "b": 0.5}; values are read as YAML scalars."""
+    import yaml
+
+    overrides = {}
+    for item in (value or "").split(","):
+        if not item.strip():
+            continue
+        key, separator, raw = item.partition("=")
+        if not separator:
+            raise ValueError(f"--env-override item without '=': {item!r}")
+        overrides[key.strip()] = yaml.safe_load(raw.strip())
+    return overrides
+
+
+def apply_env_override(config, overrides):
+    """A copy of a run config with ``overrides`` written into its ENV_KWARGS."""
+    if not overrides:
+        return config
+    config = dict(config)
+    config["ENV_KWARGS"] = {**dict(config.get("ENV_KWARGS") or {}), **overrides}
+    return config
 
 
 def split_project_path(value, default_entity=None):
@@ -757,6 +790,7 @@ def build_run_filters(
 
 def build_pair_task(layout, left, right, args, progress_index, total_pairs):
     adaptation_config = adaptation_config_from_args(args, layout)
+    overrides = parse_env_override(getattr(args, "env_override", None))
     return {
         "layout": layout,
         "pair_type": "SP" if is_self_play(left.identity, right.identity) else "XP",
@@ -774,8 +808,8 @@ def build_pair_task(layout, left, right, args, progress_index, total_pairs):
         "agent_1_vmap": right.vmap_index,
         "agent_0_checkpoint": str(left.checkpoint),
         "agent_1_checkpoint": str(right.checkpoint),
-        "agent_0_config": left.config,
-        "agent_1_config": right.config,
+        "agent_0_config": apply_env_override(left.config, overrides),
+        "agent_1_config": apply_env_override(right.config, overrides),
         "progress_index": progress_index,
         "total_pairs": total_pairs,
         "episodes": args.episodes,
@@ -1061,6 +1095,9 @@ def main():
             "evaluation_seed": args.seed,
             "stochastic": args.stochastic,
             "run_label": args.run_label,
+            # The ENV_KWARGS rewritten for both runs (e.g. a layout pool's
+            # pool_maps), so runs that differ only in it can be told apart.
+            "env_override": args.env_override,
             "save_adaptation_traces": args.save_adaptation_traces,
             "gpus": args.gpus,
             "workers_per_gpu": args.workers_per_gpu,

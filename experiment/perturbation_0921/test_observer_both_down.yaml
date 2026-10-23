@@ -1,0 +1,41 @@
+# Self-play and cross-play of the observer=both policies on split_block_down.
+# Run only after its training sweep has finished. 1 run.
+program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+name: ippo-rnn-perturbation-observer-both-0921-xp
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  algorithms:
+    value: IPPO
+  layout:
+    values:
+      - split_block_down
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  workers-per-gpu:
+    value: 8
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-ippo-rnn-perbutate-observer-both-0921_test
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-ippo-rnn-perbutate-observer-both-0921_train
+  - --seeds
+  - "0"
+  - "1"
+  - "2"
+  - "3"
+  - "4"
+  - "5"
+  - ${args_no_equals}

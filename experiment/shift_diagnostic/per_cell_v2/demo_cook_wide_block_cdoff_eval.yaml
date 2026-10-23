@@ -1,0 +1,52 @@
+# demo_cook_wide, block edit: cdoff arm scored on the alternating schedule.
+#
+# One run over the arm's six seeds, scored under the observer gate the arm
+# trained with. The evaluated layout is the training layout, so there is no
+# source-layout mapping. Runs after this cell's two training sweeps.
+
+program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+name: v2-demo_cook_wide-block-cdoff-eval
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  algorithms:
+    value: IPPO-RNN-cdoff
+  layout:
+    value: rs_v2_demo_cook_wide_block
+  transition-observer:
+    value: none
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  adaptation-window:
+    value: 30
+  adaptation-horizon:
+    value: 75
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  workers-per-gpu:
+    value: 4
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v2map-ippo-cdoff-rnn-0918_eval
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v2map-ippo-cdoff-rnn-0918_train
+  - --seeds
+  - "0"
+  - "1"
+  - "2"
+  - "3"
+  - "4"
+  - "5"
+  - ${args_no_equals}

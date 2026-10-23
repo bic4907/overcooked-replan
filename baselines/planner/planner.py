@@ -567,18 +567,40 @@ class GreedyPlanner:
         holding_plate = inventory == DynamicObject.PLATE
         holding_ingredient = DynamicObject.is_ingredient(inventory)
 
+        # Which pots this cook can actually fill. Asked of every pot on the
+        # floor, a cook in a kitchen whose halves never join keeps fetching
+        # whatever the far room's pots are short of, arrives at its own full
+        # pot holding the wrong ingredient, and puts it down again.
+        short_usable = kitchen["short"] & usable[..., None]
+
         # Carrying an ingredient: any idle pot still short of it.
         carried = ingredient_counts(inventory)
-        pot_for_carried = jnp.any(kitchen["short"] & (carried > 0), axis=-1)
+        pot_for_carried = jnp.any(short_usable & (carried > 0), axis=-1)
 
         # Empty handed: a plate if a soup is ready, otherwise the first
         # ingredient some pot is still short of. Both questions are asked about
         # this seat's own half of the kitchen. A cook with no pot to fill has
         # nothing better to do than fetch the plate early, and a cook with one
         # does.
-        any_short = jnp.any(kitchen["short"], axis=(0, 1))
+        any_short = jnp.any(short_usable, axis=(0, 1))
         first_short = jnp.argmax(any_short)
-        pile_for_first = static == StaticObject.ingredient_pile(first_short)
+        # Every pile whose ingredient some pot within reach is still short
+        # of, not just the lowest-numbered one. A recipe of two onions and a
+        # tomato leaves a pot short of the tomato long after the onions are
+        # in, and a cook that only ever looks up the first shortfall walks to
+        # the onion pile for the rest of the phase and never fills anything.
+        kinds = jnp.arange(MAX_INGREDIENTS)
+        wanted_piles = jax.vmap(
+            lambda k: (static == StaticObject.ingredient_pile(k)) & any_short[k]
+        )(kinds)
+        pile_for_first = jnp.any(wanted_piles, axis=0)
+        # Nothing short anywhere: fall back to the first pile so the waiting
+        # spot and the errand costs below still have somewhere to point.
+        pile_for_first = jnp.where(
+            jnp.any(pile_for_first),
+            pile_for_first,
+            static == StaticObject.ingredient_pile(first_short),
+        )
         # Asked of the pots this cook can actually get to. Asked globally, the
         # cook on the half with the plates and no pots decides it ought to be
         # fetching ingredients, finds the pile walled off, and stands there.
@@ -1540,6 +1562,15 @@ class GreedyPlanner:
                 region,
             )
         owned = jax.vmap(self._region_objects)(region)
+        # A half that has its own pots, plates, window and pile owes the
+        # other nothing: everything it picks up it can cook and serve itself.
+        stations = state.grid[:, :, 0]
+        self_sufficient = jax.vmap(
+            lambda own: jnp.any((stations == StaticObject.POT) & own)
+            & jnp.any((stations == StaticObject.PLATE_PILE) & own)
+            & jnp.any((stations == StaticObject.GOAL) & own)
+            & jnp.any((stations >= StaticObject.INGREDIENT_PILE_BASE) & own)
+        )(owned)
 
         # Seats are served in order, each striking out what the ones before it
         # claimed. Two cooks running the same rule on the same kitchen walk to
@@ -1658,9 +1689,24 @@ class GreedyPlanner:
                 # still has a pile: whatever this cook fetches beyond what its
                 # own pots take goes across. No need to start ahead of time --
                 # the carrying runs for as long as the outage does.
+                #
+                # "Beyond what its own pots take" has to be read literally
+                # where this half can finish a dish by itself. The Inversion
+                # kitchen that moves the piles from one room to the other
+                # gives each room its own pots, plates and window, and the
+                # cook that happens to hold the piles then hands over every
+                # ingredient it picks up and cooks nothing -- it has a
+                # standing reason to give and never a full pot of its own.
+                # A half that is self-sufficient therefore gives only what it
+                # has no use for: its own pots come first, the surplus goes
+                # across.
                 ~jnp.any(pile_now & owned[partner])
                 & jnp.any(pile_now & owned[index])
-                & jnp.any((now == StaticObject.POT) & owned[partner]),
+                & jnp.any((now == StaticObject.POT) & owned[partner])
+                & ~(
+                    self_sufficient[index]
+                    & jnp.any(jnp.any(kitchen["short"], axis=-1) & owned[index])
+                ),
                 carry.shared[index],
                 carry.given[index],
                 vanishing_wall,

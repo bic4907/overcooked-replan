@@ -1,0 +1,58 @@
+# Six-seed cross-play of the randomly timed schedule, alert ON. The
+# evaluator reads the draw rule off each run's config and plays 600-step
+# episodes, every one with its own change steps. Run after cdon_train ends.
+# Drop and Recovery Time skip any change followed by another within the
+# 75-step horizon, so with random gaps they cover fewer changes than XP does.
+# 6 kitchens = 6 runs. One evaluation worker, one run to a GPU.
+program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+name: randomschedule-cdon-eval-6seed
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    values:
+      - split_0
+      - split_1
+      - outage_0
+      - outage_1
+      - distance_0
+      - distance_1
+  algorithms:
+    value: IPPO
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 600
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-randomschedule-ippo-cdon-rnn-1013_eval
+  workers-per-gpu:
+    value: 1
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-randomschedule-ippo-cdon-rnn-1013_train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - ${args_no_equals}

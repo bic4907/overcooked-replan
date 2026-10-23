@@ -1,13 +1,16 @@
-"""Render the Section 6.3 result (paper Figure 8): the uninformed partner's
-behavioural divergence against evaluation Drop and against episode return.
+"""Render the Section 8.3 result (paper Figure 8): how one-sided notice moves
+both agents' behaviour, and the uninformed partner's behaviour against
+episode return.
 
-One figure per panel, so the paper can place them as separate subfigures.
-Colour is the kitchen, as the paper draws it; an open circle is the
-no-notice control and a filled diamond the asymmetric-notice arm, joined by
-an arrow. Whiskers are a 95% bootstrap interval over the informed training
-seeds, on both axes.
+The manuscript copy is two panels, one per file, in results/paper/fig7:
+behavior_agents (the informed agent's behavioural divergence against the
+uninformed partner's) and behavior_return (the partner's divergence against
+normalized return). Colour is the kitchen; an open circle is the no-notice
+condition and a filled diamond one-sided notice, joined by an arrow. The
+working copy (--style working) is the earlier side-by-side drawing against
+evaluation Drop and return, with intervals and statistics.
 
-    python experiment/notice/plot_behavior_notice.py --arm rnn
+    python experiment/notice/plot_behavior_notice.py --arm rnn --out-dir results/paper
 """
 
 from __future__ import annotations
@@ -388,6 +391,100 @@ def finish(fig, ax, marks, spans, metric, sizes, style, gap):
         fit_axes(fig, ax, spans.values())
 
 
+#: The manuscript panels as the co-author's PDFs draw them (2026-10-06): the
+#: points, the page and axes boxes and where each name sits are read from
+#: those files by fig7_from_pdf.py into FROM_PDF; the rest is the drawing's
+#: own settings, read off the same PDFs.
+FROM_PDF = ROOT / "outputs/notice/fig7_from_pdf.json"
+PAPER_PANELS = {
+    "agents": dict(xlabel="Informed behavior divergence", ylabel="Uninformed behavior divergence"),
+    "return": dict(xlabel="Uninformed behavior divergence", ylabel=r"Normalized return (%) $\uparrow$"),   # the arrow set as math, in STIX
+}
+PAPER_SIZES = dict(axis=18.5, tick=15.5, label=13.5)
+PAPER_SPINE, PAPER_GRID = "#8E9AAD", "#E1E5EB"
+#: Circle 4.18 pt across its radius (s=70) with a 1.7 pt rim; diamond 6.245 pt
+#: centre to corner (s=78) edged 1.2 pt in its own colour; arrows 1.8 pt,
+#: heads at mutation scale 15, starting 6 pt off the circle and their tips
+#: 9 pt short of the diamond's centre (shrinkB 7: the head adds two).
+PAPER_MARKS = dict(circle=70, rim=1.7, diamond=78, edge=1.2, arrow=1.8, head=15, shrink=(6, 7))
+PAPER_STEMS_V2 = {"agents": "behavior_agents", "return": "behavior_return"}
+#: The kitchens as the manuscript names them.
+PAPER_NAMES = {"split_0": "Partition-0", "split_1": "Partition-1", "outage_0": "Blackout-0",
+               "outage_1": "Blackout-1", "distance_0": "Inversion-0", "distance_1": "Inversion-1"}
+LABEL_GAP = 7.0          # points between a diamond and the near side of its name
+#: Names the longer manuscript name would push off the page: where they go
+#: instead, as (alignment, offset in points from the diamond to the baseline
+#: at that side). Partition-1 in the return panel ends just inside the page,
+#: below its own circle.
+PAPER_LABEL_MOVES = {"return": {"split_1": ("right", 69.2, -37.9)}}
+
+
+def paper_figure(out_dir):
+    """The two manuscript panels, one file each, page for page as the PDFs
+    FROM_PDF was read from."""
+    from matplotlib.ticker import FixedLocator
+    pdf = json.loads(FROM_PDF.read_text())
+    sizes = PAPER_SIZES
+    for panel, spec in PAPER_PANELS.items():
+        src = pdf[panel]
+        (width, height), (x0, y0, w, h) = src["page_pt"], src["axes_pt"]
+        fig = plt.figure(figsize=(width / 72, height / 72))
+        ax = fig.add_axes((x0 / width, y0 / height, w / width, h / height))
+        names = list(src["kitchens"])   # in the order the PDF draws them
+        for name in names:
+            k = src["kitchens"][name]
+            ax.annotate("", xy=k["notice"], xytext=k["control"], zorder=3,
+                        arrowprops=dict(arrowstyle="-|>", color=COLORS[name], lw=PAPER_MARKS["arrow"],
+                                        mutation_scale=PAPER_MARKS["head"], capstyle="round",
+                                        shrinkA=PAPER_MARKS["shrink"][0], shrinkB=PAPER_MARKS["shrink"][1]))
+        for name in names:
+            k, colour = src["kitchens"][name], COLORS[name]
+            ax.scatter(*k["control"], s=PAPER_MARKS["circle"], marker="o", facecolor="white",
+                       edgecolor=colour, linewidth=PAPER_MARKS["rim"], zorder=4)
+            ax.scatter(*k["notice"], s=PAPER_MARKS["diamond"], marker="D", facecolor=colour,
+                       edgecolor=colour, linewidth=PAPER_MARKS["edge"], zorder=4)
+        renderer = fig.canvas.get_renderer()
+        for name in names:
+            k = src["kitchens"][name]
+            # The PDF sets each name from its baseline's start, in points off
+            # the diamond; under another name the same side stays put -- the
+            # start, the end or the middle, whichever sat at the PDF's gap.
+            dx, dy = k["label_offset_pt"]
+            probe = ax.text(0, 0, name, fontsize=sizes["label"], family="monospace", fontweight="bold")
+            width = probe.get_window_extent(renderer).width * 72 / fig.dpi
+            probe.remove()
+            if name in PAPER_LABEL_MOVES.get(panel, {}):
+                ha, x, dy = PAPER_LABEL_MOVES[panel][name]
+            elif abs(dx - LABEL_GAP) < 0.5:
+                ha, x = "left", dx
+            elif abs(dx + width + LABEL_GAP) < 0.5:
+                ha, x = "right", dx + width
+            else:
+                ha, x = "center", dx + width / 2
+            ax.annotate(PAPER_NAMES.get(name, name), k["notice"], xytext=(x, dy), textcoords="offset points",
+                        ha=ha, va="baseline", color=COLORS[name], fontsize=sizes["label"],
+                        family="monospace", fontweight="bold", zorder=5, annotation_clip=False)
+        ax.set_xlim(*src["xlim"])
+        ax.set_ylim(*src["ylim"])
+        ax.xaxis.set_major_locator(FixedLocator(src["xticks"]))
+        ax.yaxis.set_major_locator(FixedLocator(src["yticks"]))
+        ax.set_xticklabels([f"{v:g}" for v in src["xticks"]])
+        ax.set_yticklabels([f"{v:g}" for v in src["yticks"]])
+        ax.set_xlabel(spec["xlabel"], fontsize=sizes["axis"])
+        ax.set_ylabel(spec["ylabel"], fontsize=sizes["axis"])
+        ax.grid(color=PAPER_GRID, linewidth=0.85, zorder=0)
+        ax.set_axisbelow(True)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.spines[["left", "bottom"]].set_color(PAPER_SPINE)
+        ax.spines[["left", "bottom"]].set_linewidth(1.0)
+        ax.tick_params(length=3.5, width=0.8, color=PAPER_SPINE, labelsize=sizes["tick"])
+        stem = PAPER_STEMS_V2[panel]
+        for fmt, kw in (("pdf", {}), ("png", dict(dpi=320))):
+            fig.savefig(out_dir / f"{stem}.{fmt}", **kw)
+        plt.close(fig)
+        print(out_dir / f"{stem}.png")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--arm", default="rnn")
@@ -433,7 +530,8 @@ def main() -> None:
     family, names = families.get(font, ("sans-serif", [font, "DejaVu Sans"]))
     plt.rcParams.update(
         {"font.family": family, f"font.{'serif' if family == 'serif' else 'sans-serif'}": names,
-         "font.monospace": ["Nimbus Mono PS", "Liberation Mono", "DejaVu Sans Mono"],
+         "font.monospace": (["DejaVu Sans Mono"] if style["split"] else
+                            ["Nimbus Mono PS", "Liberation Mono", "DejaVu Sans Mono"]),
          "mathtext.fontset": "stix" if family == "serif" else "dejavusans",
          "font.size": style["base"] * args.scale, "pdf.fonttype": 42, "svg.fonttype": "none"}
     )
@@ -442,6 +540,9 @@ def main() -> None:
     if style["split"] and out_dir.name == "paper":
         out_dir = out_dir / "fig7"   # the manuscript's panels, in their figure's folder
     out_dir.mkdir(parents=True, exist_ok=True)
+    if style["split"] and out_dir.name == "fig7":
+        paper_figure(out_dir)
+        return
     if style["split"]:
         normalize = style["normalize"] if args.normalize is None else args.normalize
         # The manuscript copy comes both ways: without the intervals, and with

@@ -1,0 +1,36 @@
+# Section 6.3, behaviour as advance notice, on the ten-seed 0921 policies.
+# One run per (kitchen, baseline): the arm's 90 ordered cross-play pairs in
+# both seats over four episode keys, three rollouts apiece (asymmetric
+# notice, a no-notice control, and a second no-notice stream as the chance
+# reference). 6 kitchens x 2 baselines = 12 runs, about 4 minutes each.
+# Re-dated for the republished distance_0 (11x7 recipe-priority handoff).
+entity: cilab-overcooked
+project: overcooked-v3-notice-behavior-10seed-0927
+program: experiment/notice/behavior_as_notice.py
+name: notice-behavior-10seed-0927
+method: grid
+metric:
+  goal: minimize
+  name: drop_notice
+
+parameters:
+  layout:
+    values: [split_0, split_1, outage_0, outage_1, distance_0, distance_1]
+  arm:
+    values: [rnn, fcp]
+  seeds:
+    value: 10
+  min-seeds:
+    value: 6
+  episodes:
+    value: 4
+  entity:
+    value: cilab-overcooked
+  project:
+    value: overcooked-v3-notice-behavior-10seed-0927
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - ${args_no_equals}

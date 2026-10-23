@@ -1,0 +1,31 @@
+# Make-up for the two cells the sweep 4qeldf6f handed to a host that had
+# not been deployed to: they crashed at start and a grid sweep never
+# re-issues a combination. Same project, same overrides, two runs.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: ippo-rnn-perturbation-observer-both-0921
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - outage_drop_plate
+      - outage_drop_serve
+  SEED:
+    values: [0]
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-ippo-rnn-perbutate-observer-both-0921_train
+  ARCHITECTURE:
+    value: rnn
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ${args_no_hyphens}

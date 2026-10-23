@@ -178,13 +178,24 @@ def stars(p):
 
 #: The two arms' colours in the paper figure until now; ``draw`` takes others.
 ARM_COLORS = {"off": "#b9c0c7", "on": "#1f7a8c"}
+#: draw()'s error bars, gridlines, and spine and tick colour (None: black).
+ERRORBAR = dict(ecolor="#333", lw=0.8, capsize=2)
+GRID = dict(color="#e6e9ec", lw=0.6)
+SPINE, TICK_LEN = None, None
+#: Whether draw()'s y ticks carry a percent sign.
+TICK_PERCENT = True
+#: How far a significance bracket stands over the taller error bar, in y units.
+MARK_GAP = 0.062
+#: The serif faces draw() sets, in order of preference.
+SERIF = ["Times New Roman", "Nimbus Roman", "Liberation Serif", "DejaVu Serif"]
 
 
 def draw(groups, dots, stem=None, ylim=(0.4, 1.0), width_in=3.55, marks=False,
          colors=None, out_dir=None, xlim=None, right_in=0.053, legend_below=False,
          arm_labels=("Alert OFF", "Alert ON"), tick_labels=None, extra_bottom=0.0,
-         hatch_off=None, bar_width=0.34, show_values=True, legend_kw=None, tick_size=None, ytick_size=None, height_in=None):
-    plt.rcParams.update({"font.family": "serif", "font.serif": ["Times New Roman", "Nimbus Roman", "Liberation Serif", "DejaVu Serif"],
+         hatch_off=None, bar_width=0.34, show_values=True, legend_kw=None, tick_size=None, ytick_size=None, height_in=None,
+         legend_x=0.5, left_in=0.586, bottom_in=0.458, key_in=0.22):
+    plt.rcParams.update({"font.family": "serif", "font.serif": SERIF,
                          "font.size": 8.0, "pdf.fonttype": 42, "ps.fonttype": 42})
     # Significance brackets stand above the value labels, so a marked figure is
     # a little taller and lifts its legend clear of them.
@@ -192,7 +203,7 @@ def draw(groups, dots, stem=None, ylim=(0.4, 1.0), width_in=3.55, marks=False,
     fig, ax = plt.subplots(figsize=(width_in, height_in))
     # A key under the axis labels instead of over the plot: the plot keeps the
     # height the key took on top, and the foot grows by the key's row.
-    key_h = 0.22 if legend_below else 0.0
+    key_h = key_in if legend_below else 0.0
     colors = colors or ARM_COLORS
     width = bar_width
     print(f"{'group':11s} {'n':>3s} {'OFF':>6s} {'±95%':>6s} {'ON':>6s} {'±95%':>6s} {'diff':>7s} {'95% CI of diff':>17s} {'t':>6s} {'p':>8s}")
@@ -207,7 +218,7 @@ def draw(groups, dots, stem=None, ylim=(0.4, 1.0), width_in=3.55, marks=False,
                        hatch=hatch_off, linewidth=0, zorder=2)
             else:
                 ax.bar(x, mean, width=width * 0.92, color=colors[arm], zorder=2)
-            ax.errorbar(x, mean, yerr=half, fmt="none", ecolor="#333", lw=0.8, capsize=2, zorder=3)
+            ax.errorbar(x, mean, yerr=half, fmt="none", **ERRORBAR, zorder=3)
             if show_values:
                 ax.text(x, mean + half + 0.012, f"{mean * 100:.1f}%", ha="center", va="bottom", fontsize=SIZES["value"], fontweight="bold", color="#1a1a1a", zorder=6)
         if dots:
@@ -224,7 +235,7 @@ def draw(groups, dots, stem=None, ylim=(0.4, 1.0), width_in=3.55, marks=False,
             # Two-sided, so a mark agrees with whether the 95% interval of the
             # paired difference drawn on the bars excludes zero.
             p2 = stats.ttest_rel(on, off, nan_policy="omit").pvalue
-            top = max(np.nanmean(off) + halves[0], np.nanmean(on) + halves[1]) + 0.062
+            top = max(np.nanmean(off) + halves[0], np.nanmean(on) + halves[1]) + MARK_GAP
             ax.plot([i - width / 2, i - width / 2, i + width / 2, i + width / 2],
                     [top, top + 0.012, top + 0.012, top], color="#333", lw=0.7, clip_on=False)
             ax.text(i, top + 0.018, stars(p2), ha="center", va="bottom",
@@ -242,20 +253,26 @@ def draw(groups, dots, stem=None, ylim=(0.4, 1.0), width_in=3.55, marks=False,
     ax.set_ylim((0.0, 1.05) if dots else ylim)
     if xlim is not None:
         ax.set_xlim(*xlim)
-    ax.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
+    # Percent signs on the ticks, unless the axis label already says (%).
+    ax.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0, symbol="%" if TICK_PERCENT else ""))
     ax.set_ylabel("Normalized return (%)", fontsize=SIZES["axis"])
     ax.tick_params(labelsize=SIZES["tick"])
     if ytick_size:
         ax.tick_params(axis="y", labelsize=ytick_size)
-    ax.grid(axis="y", color="#e6e9ec", lw=0.6, zorder=0)
+    ax.grid(axis="y", **GRID, zorder=0)
     ax.spines[["top", "right"]].set_visible(False)
+    if SPINE:
+        ax.spines[["left", "bottom"]].set_color(SPINE)
+        ax.tick_params(color=SPINE)
+    if TICK_LEN:
+        ax.tick_params(length=TICK_LEN)
     key = [plt.Rectangle((0, 0), 1, 1, facecolor=colors["on"], edgecolor="white", hatch="///",
                          linewidth=0, label=arm_labels[0]) if hatch_off else
            plt.Rectangle((0, 0), 1, 1, color=colors["off"], label=arm_labels[0]),
            plt.Rectangle((0, 0), 1, 1, color=colors["on"], label=arm_labels[1])]
     if legend_below:
         # Long swatches, so the hatching shows as it does on the bars.
-        fig.legend(handles=key, loc="lower center", bbox_to_anchor=(0.5, 0.0), ncol=2, frameon=False,
+        fig.legend(handles=key, loc="lower center", bbox_to_anchor=(legend_x, 0.0), ncol=2, frameon=False,
                    **{**dict(fontsize=SIZES["legend"], columnspacing=0.9, handletextpad=0.4,
                              handlelength=2.2), **(legend_kw or {})})
     else:
@@ -264,9 +281,9 @@ def draw(groups, dots, stem=None, ylim=(0.4, 1.0), width_in=3.55, marks=False,
                   handlelength=1.5)
     # Margins in inches, so a narrower figure keeps room for the axis label.
     top_in = (0.06 if legend_below else 0.234) + (0.16 if marks else 0)
-    fig.subplots_adjust(left=0.586 / width_in, right=1 - right_in / width_in,
+    fig.subplots_adjust(left=left_in / width_in, right=1 - right_in / width_in,
                         top=1 - top_in / height_in,
-                        bottom=(0.458 + key_h + extra_bottom) / height_in)
+                        bottom=(bottom_in + key_h + extra_bottom) / height_in)
     stem = stem or ("alert_groups_dots" if dots else "alert_groups")
     out_dir = out_dir or OUT_DIR
     out_dir.mkdir(parents=True, exist_ok=True)

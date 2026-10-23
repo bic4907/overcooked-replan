@@ -1,0 +1,51 @@
+# Makeup for hm100_periodic_alert_once_train: the runs of outage_0 it lost (seeds [4, 5]), in the same
+# project. Deleted crashed runs are not handed out again by W&B, so the main
+# sweep was stopped 10-15 11:25 and these sweeps run what it misses.
+# Fixed every-100-steps changes on the six benchmark kitchens, one alert, at step 100 (alert_once).
+# An episode is 600 steps; the kitchen changes at steps 100, 200, 300, 400 and
+# 500 in every episode (layout_mode periodic_schedule, schedule_period 100):
+# 100 still steps, then a change every 100. The kitchens alternate A -> B -> A ...;
+# The deterministic counterpart of the Bernoulli-timed hm50_p02 and hm0_p01.
+# Training config otherwise the 0921 campaign's.
+# Arm alert_once (transition_alert_scope once): the alert comes on a single
+# step, 100, where changes become possible -- countdown feature 1 and the
+# cells the A <-> B change touches; every other step reads as no alert.
+# 6 kitchens x 6 seeds = 36 runs.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: bernoulli-hm100-periodic-alert-once-rnn-1014-makeup-outage_0
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: outage_0
+  SEED:
+    values: [4, 5]
+  ARCHITECTURE:
+    value: rnn
+  ENV_KWARGS.layout_mode:
+    value: periodic_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-bernoulli-hm100-periodic-ippo-alert-once-rnn-1014_train
+  WANDB_GROUP:
+    value: periodic_schedule
+  LAYOUT_REVISION:
+    value: bernoulli-hm100-periodic-1014
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.transition_alert_scope=once
+  - ++ENV_KWARGS.schedule_period=100
+  - ${args_no_hyphens}

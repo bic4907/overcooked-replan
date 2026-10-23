@@ -1,0 +1,53 @@
+# Family pools (10-22, user): one policy per change family over its training maps;
+# a map drawn per episode, and at every change out of A one of the map's changes drawn at random.
+# Blackout (a station goes dark): T1 the plate pile, T2 the serving window; held out: T3 the onion piles.
+# Training maps: outage_0, outage_1, outage_3; changes T1/T2. A change exactly every 75 steps
+# (periodic_schedule, A -> T -> A -> T' ...), alert on for the 20 steps before every change
+# (transition_alert_scope every, transition_warning_steps 20), change mask shown, 600-step episodes.
+# Alert arm only, seeds 0-5 = 6 runs. Hyperparameters as thick_wall_1022/aw_p04_train.yaml except
+# the schedule, alert and pool, and the training length: 3 maps share one run, so TOTAL_TIMESTEPS is
+# 3 x 3e7 = 9e7 (each map gets the steps a single-map run had) and REW_SHAPING_HORIZON 3 x 1.5e7 = 4.5e7
+# (shaping still anneals over the first half). Not committed.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: family-blackout-alert-every20-rnn-1022
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: blackout_pool
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 90000000
+  REW_SHAPING_HORIZON:
+    value: 45000000
+  ENV_KWARGS.layout_mode:
+    value: periodic_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-family-blackout-alert-every20-rnn-1022_train
+  WANDB_GROUP:
+    value: family_pool_blackout
+  LAYOUT_REVISION:
+    value: family-pool-blackout-1022
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.schedule_period=75
+  - ++ENV_KWARGS.transition_alert_scope=every
+  - ++ENV_KWARGS.transition_warning_steps=20
+  - ${args_no_hyphens}

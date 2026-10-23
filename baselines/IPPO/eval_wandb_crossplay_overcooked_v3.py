@@ -261,6 +261,37 @@ def _observation_config(run_config):
         ),
         "transition_observer": _transition_observer(run_config),
         "transition_warning_steps": int(env_kwargs.get("transition_warning_steps", 20)),
+        "transition_alert_scope": env_kwargs.get("transition_alert_scope", "every"),
+        # A randomly timed schedule (random_schedule or bernoulli_schedule)
+        # is part of what the policy was trained on,
+        # so it is evaluated under the same draw rule. Other modes keep the
+        # authored schedule, as before: an episode_random (multimap) policy is
+        # still scored on the switching kitchen.
+        **(
+            {
+                "layout_mode": env_kwargs.get("layout_mode"),
+                "schedule_honeymoon_steps": int(env_kwargs.get("schedule_honeymoon_steps", 50)),
+                "schedule_min_gap": int(env_kwargs.get("schedule_min_gap", 30)),
+                "schedule_tail_steps": int(env_kwargs.get("schedule_tail_steps", 30)),
+                "schedule_change_prob": float(env_kwargs.get("schedule_change_prob", 0.01)),
+                "schedule_period": int(env_kwargs.get("schedule_period", 100)),
+                "schedule_still_after_change": bool(env_kwargs.get("schedule_still_after_change", False)),
+            }
+            if env_kwargs.get("layout_mode") in ("random_schedule", "bernoulli_schedule", "periodic_schedule")
+            else {}
+        ),
+        # A layout pool's narrowing (10-22), e.g. --env-override
+        # pool_maps=split_0 or pool_transforms=T1; forwarded only when set,
+        # so every other run keeps its signature.
+        **{
+            key: (
+                tuple(env_kwargs[key])
+                if isinstance(env_kwargs[key], (list, tuple))
+                else env_kwargs[key]
+            )
+            for key in ("pool_maps", "pool_transforms")
+            if env_kwargs.get(key) is not None
+        },
     }
 
 
@@ -512,7 +543,13 @@ def main():
             source_runs, artifacts, args.agent_vmap_indices
         ):
             artifact_ref = _artifact_reference(artifact, source_run)
-            used_artifact = evaluation_run.use_artifact(artifact_ref)
+            # With --wandb-mode disabled the run cannot use an artifact; fetch
+            # the checkpoint through the public API instead, so a local look
+            # (a video, a GIF) leaves no run or project behind in W&B.
+            used_artifact = (
+                artifact if args.wandb_mode == "disabled"
+                else evaluation_run.use_artifact(artifact_ref)
+            )
             download_root = (
                 args.artifact_dir / source_run.id / artifact.name.replace(":", "-")
             )
@@ -575,9 +612,34 @@ def main():
             tile_size=24,
             seconds_per_step=1.0 / args.video_fps,
             transition_warning_steps=env.transition_warning_steps,
+            # A one-step alert carries no count: draw it as a lamp above the
+            # kitchen, lit while it is on, with nothing on the tiles.
+            countdown_numbers=getattr(env, "transition_alert_scope", "every") == "every",
+            alert_lamp=getattr(env, "transition_alert_scope", "every") in ("once", "window"),
         )
+        # The renderer draws its warning from the true schedule
+        # (steps_until_layout_change); draw instead the alert the policies were
+        # shown: none without an observer, and under the "once" / "window"
+        # scope only where that alert is on (drawn as a lamp, see above).
+        states = result["states"]
+        if getattr(env, "transition_observer", "both") == "none":
+            states = [
+                s.replace(steps_until_layout_change=jnp.zeros_like(s.steps_until_layout_change),
+                          layout_change_mask=jnp.zeros_like(s.layout_change_mask))
+                for s in states
+            ]
+        elif getattr(env, "transition_alert_scope", "every") in ("once", "window"):
+            states = [
+                s.replace(
+                    steps_until_layout_change=jnp.where(
+                        env.scope_alert_active(s.step, s.schedule_ends), env.transition_warning_steps, 0
+                    ).astype(s.steps_until_layout_change.dtype),
+                    layout_change_mask=s.layout_change_mask & env.scope_alert_active(s.step, s.schedule_ends),
+                )
+                for s in states
+            ]
         visualizer.save_video(
-            result["states"],
+            states,
             filename=str(video_path),
             agent_view_size=env.agent_view_size,
             captions=result["captions"],

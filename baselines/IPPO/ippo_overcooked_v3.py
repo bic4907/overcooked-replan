@@ -1,6 +1,7 @@
 import functools
 import os
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, NamedTuple, Sequence
@@ -75,7 +76,33 @@ def _prefixed_wandb_metrics(metric):
             if source in metric
         }
     )
+    # A layout pool's mix (10-22): the share of env steps on each map and in
+    # each change, named by the pool (see _pool_mix_metrics).
+    prefixed.update(
+        {f"debug/{key}": value for key, value in metric.items() if key.startswith("pool/")}
+    )
     return prefixed
+
+
+def _pool_mix_metrics(env, info):
+    """Share of this update's env steps on each pool map and in each change
+    ("A" is the unchanged kitchen); empty for a single map."""
+    if not getattr(env, "is_pool", False):
+        return {}
+    map_index = info["pool_map_index"]
+    change_index = info["pool_transform_index"]
+    metrics = {
+        f"pool/map_fraction/{name}": (map_index == index).mean()
+        for index, name in enumerate(env.pool_map_names)
+    }
+    metrics["pool/transform_fraction/A"] = (change_index < 0).mean()
+    metrics.update(
+        {
+            f"pool/transform_fraction/{name}": (change_index == index).mean()
+            for index, name in enumerate(env.pool_transform_vocab)
+        }
+    )
+    return metrics
 
 
 def _timestamp():
@@ -197,7 +224,24 @@ def _log_final_checkpoint_artifact(config, checkpoint_paths, config_path):
         config_path = Path(config_path)
         artifact.add_file(str(config_path), name=config_path.name)
 
-    logged_artifact = wandb.run.log_artifact(artifact, aliases=["final"])
+    # The W&B service can be too busy with the run's last uploads to answer
+    # the API-key check log_artifact makes first (AuthenticationError after
+    # "the service process is busy"); the run itself is done by then, so
+    # wait and try again rather than fail it.
+    attempts = 5
+    for attempt in range(1, attempts + 1):
+        try:
+            logged_artifact = wandb.run.log_artifact(artifact, aliases=["final"])
+            break
+        except Exception as error:
+            if attempt == attempts:
+                raise
+            print(
+                f"[{_timestamp()}] Checkpoint upload failed ({type(error).__name__}: {error}); "
+                f"retry {attempt}/{attempts - 1} in {30 * attempt} s",
+                flush=True,
+            )
+            time.sleep(30 * attempt)
     wandb.run.summary["checkpoint/artifact_name"] = artifact_name
     wandb.run.summary["checkpoint/uploaded"] = True
     print(
@@ -977,6 +1021,7 @@ def make_train(config):
                 "recipe_change_events": (
                     traj_batch.info["recipe_changed"].sum() / env.num_agents
                 ),
+                **_pool_mix_metrics(env, traj_batch.info),
             }
             rng = update_state[-1]
 
@@ -993,12 +1038,18 @@ def make_train(config):
                     progress = 100.0 * update / config["NUM_UPDATES"]
                     sparse_episode_return = float(metric["returned_episode_returns"])
                     sparse_step_reward = float(metric["original_reward"])
+                    pool_mix = " ".join(
+                        f"{key.split('/', 1)[1]}={float(value):.3f}"
+                        for key, value in metric.items()
+                        if key.startswith("pool/")
+                    )
                     print(
                         f"[{_timestamp()}] "
                         f"update={update}/{config['NUM_UPDATES']} "
                         f"env_step={env_step} progress={progress:.1f}% "
                         f"sparse_episode_return={sparse_episode_return:.2f} "
-                        f"sparse_step_reward={sparse_step_reward:.4f}",
+                        f"sparse_step_reward={sparse_step_reward:.4f}"
+                        + (f" {pool_mix}" if pool_mix else ""),
                         flush=True,
                     )
 

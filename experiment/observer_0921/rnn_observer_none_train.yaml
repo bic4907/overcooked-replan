@@ -1,0 +1,42 @@
+# The signal-off arm, recurrent, on the six benchmark kitchens of main --
+# launched the way the observer-a runs were: the base IPPO config with the
+# architecture switched to rnn and the observer gate set by override, so the
+# runs are named ippo_rnn_<kitchen>_seed<n> and carry ALGORITHM=IPPO like
+# their agent_0 counterparts.
+#
+# TRANSITION_OBSERVER is not a key of the base config, so it is appended (+)
+# and the env kwarg is forced (++); both ride in the command, not the grid.
+#
+# 6 kitchens x 6 seeds = 36 runs.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: ippo-rnn-observer-none-0921
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - split_0
+      - split_1
+      - outage_0
+      - outage_1
+      - distance_0
+      - distance_1
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-ippo-rnn-observer-none-0921_train
+  ARCHITECTURE:
+    value: rnn
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=none
+  - ++ENV_KWARGS.transition_observer=none
+  - ${args_no_hyphens}

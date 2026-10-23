@@ -35,6 +35,14 @@ MASKED_HATCH = "//"
 #: Optional light tint per method for the masked arm, drawn instead of the
 #: hatching where a method has one.
 MASKED_TINTS: dict = {}
+#: Bar width and each arm's offset from its group's centre, and whether the
+#: values are written over the bars.
+BAR_W, BAR_OFFSET = 0.31, 0.18
+SHOW_VALUES = True
+#: The axes' furniture: error bars, gridlines, spines and ticks.
+ERRORBAR = dict(color="#243247", linewidth=0.9, capsize=2.5)
+GRID = dict(color="#E5E9EF", linewidth=0.8)
+SPINE, TICK_LEN = "#9AA6B5", 3
 #: Lift the second of two equal-height values clear of the first. Off where
 #: the labels fit side by side, so a pair of empty bars reads level.
 LIFT_TIES = True
@@ -137,7 +145,7 @@ def draw_panel(ax, scenario, panel_index, endpoint, ymax, scope, variant, method
         if inner is not None and all(inner[arm] == row[arm] for arm in ("OFF", "ON")):
             inner = None
         tops = []
-        for arm_index, (arm, offset) in enumerate((("OFF", -0.18), ("ON", 0.18))):
+        for arm_index, (arm, offset) in enumerate((("OFF", -BAR_OFFSET), ("ON", BAR_OFFSET))):
             mean = 100 * row[arm]
             lo, hi = 100 * np.asarray(row[f"{arm}_ci95"])
             x = method_index + offset
@@ -145,27 +153,25 @@ def draw_panel(ax, scenario, panel_index, endpoint, ymax, scope, variant, method
             if method in METHOD_COLORS:
                 colour = METHOD_COLORS[method]
                 if arm == "OFF" and method in MASKED_TINTS:
-                    ax.bar(x, mean, 0.31, facecolor=MASKED_TINTS[method], edgecolor=TINT_EDGE,
+                    ax.bar(x, mean, BAR_W, facecolor=MASKED_TINTS[method], edgecolor=TINT_EDGE,
                            linewidth=0.6, label=label, zorder=2)
                 elif arm == "OFF":
                     # The method's colour with sparse white hatching; the white
                     # is the hatch's colour, the outline itself not drawn.
-                    ax.bar(x, mean, 0.31, facecolor=colour, edgecolor="white", hatch=MASKED_HATCH,
+                    ax.bar(x, mean, BAR_W, facecolor=colour, edgecolor="white", hatch=MASKED_HATCH,
                            linewidth=0, label=label, zorder=2)
                 else:
                     edge = TINT_EDGE if method in MASKED_TINTS else colour
                     width = 0.6 if method in MASKED_TINTS else 0.9
-                    ax.bar(x, mean, 0.31, facecolor=colour, edgecolor=edge, linewidth=width,
+                    ax.bar(x, mean, BAR_W, facecolor=colour, edgecolor=edge, linewidth=width,
                            label=label, zorder=2)
             else:
-                ax.bar(x, mean, 0.31, color=COLORS[arm], label=label, zorder=2)
+                ax.bar(x, mean, BAR_W, color=COLORS[arm], label=label, zorder=2)
             ax.errorbar(
                 x,
                 mean,
                 yerr=[[mean - lo], [hi - mean]],
-                color="#243247",
-                linewidth=0.9,
-                capsize=2.5,
+                **ERRORBAR,
                 zorder=6,  # in front of the completed rule
             )
             if inner is not None:
@@ -203,7 +209,7 @@ def draw_panel(ax, scenario, panel_index, endpoint, ymax, scope, variant, method
         lift = 0.075 * ymax if LIFT_TIES and abs(top_on - top_off) < 0.07 * ymax else 0.0
         for x, top, mean, extra in (
             (x_off, top_off, mean_off, 0.0), (x_on, top_on, mean_on, lift)
-        ):
+        ) if SHOW_VALUES else ():
             ax.text(
                 x,
                 top + 0.045 * ymax + extra,
@@ -245,10 +251,10 @@ def draw_panel(ax, scenario, panel_index, endpoint, ymax, scope, variant, method
     ax.set_xlim(-0.6, len(methods) - 0.4)
     ax.set_ylim(0, ymax)
     ax.set_yticks(np.arange(0, ymax + 1, 10))
-    ax.grid(axis="y", color="#E5E9EF", linewidth=0.8, zorder=0)
+    ax.grid(axis="y", **GRID, zorder=0)
     ax.spines[["top", "right"]].set_visible(False)
-    ax.spines[["left", "bottom"]].set_color("#9AA6B5")
-    ax.tick_params(length=3, color="#9AA6B5", labelsize=SIZES["tick"], pad=3)
+    ax.spines[["left", "bottom"]].set_color(SPINE)
+    ax.tick_params(length=TICK_LEN, color=SPINE, labelsize=SIZES["tick"], pad=3)
 
 
 def main() -> None:

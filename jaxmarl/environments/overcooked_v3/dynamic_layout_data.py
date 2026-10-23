@@ -1278,3 +1278,317 @@ distance_0 = [
     )
 ]
 distance_10 = distance_0  # Alias for the original map-search checkpoints.
+
+
+# The single-edit variants of three benchmark kitchens, for the diagnostic that
+# asks whether a change has to touch the structure the pair's work depends on
+# before knowing it is coming is worth anything. Twelve kitchens: four wall
+# placements on split_0, four station removals on outage_0, four positions of
+# the far stations on distance_0. The grids live in ``perturbation_layouts``.
+from jaxmarl.environments.overcooked_v3 import perturbation_layouts as _perturbation
+
+for _name, (_phases, _recipes, _note) in _perturbation.build().items():
+    globals()[_name] = _phases
+del _name, _phases, _recipes, _note
+
+
+# Inversion-2: the serving window is close to the kitchen but walled off from
+# it, so in phase A a dish travels the long way round -- out of the kitchen's
+# bottom exit, along the bottom corridor, up the far wall and back along the
+# top to the cell above the window, 16-18 steps from a pot -- and in phase B
+# the wall cell between kitchen and window opens into a shortcut of 4 steps,
+# 12-14 fewer. The kitchen itself (three cells wide; two pots, two onion
+# piles, one plate pile) never changes.
+_distance_2_a = """
+WW0BWWWWWW
+W   W    W
+P A W WW W
+0   WXWW W
+P  AWWWW W
+W        W
+WWWWWWWWWW
+"""
+_distance_2_b = """
+WW0BWWWWWW
+W   W    W
+P A W WW W
+0    XWW W
+P  AWWWW W
+W        W
+WWWWWWWWWW
+"""
+distance_2 = _alternating_role_phases(_distance_2_a, _distance_2_b)
+
+
+# Candidate kitchens of 10-22, appended after every existing name so none of
+# those moves. Each is a compact two-bay or two-lane kitchen whose A <-> B
+# change rewrites a few cells of its structure; they alternate A and B like
+# the rest (the drawn schedules wrap A -> B -> A ...). A change empties any
+# cell it rewrites, so what stands on such a cell is lost.
+#
+# Swivel-0: the two pots are built into the wall between the bays, and the
+# cell in front of each is floor on one side and counter on the other. In A
+# they face the left bay (onions), in B the right bay (plates, window), so the
+# cook who loads, plates and passes dishes in A only passes onions in B, and
+# the other way round. A pot keeps what is in it when it turns: a soup started
+# in A is the other cook's to plate in B. Two counters in the wall carry the
+# hand-overs; the counters in front of the pots become floor and lose what was
+# put on them.
+_swivel_0_a = """
+WW0WWWBWW
+W   PW  W
+WA  W  AW
+W   W   W
+W   PW  X
+WWWWWWWWW
+"""
+_swivel_0_b = """
+WW0WWWBWW
+W  WP   W
+WA  W  AW
+W   W   W
+W  WP   X
+WWWWWWWWW
+"""
+swivel_0 = _alternating_role_phases(_swivel_0_a, _swivel_0_b)
+
+# Hatch-0: two one-wide lanes, the onions and pots along the top and the
+# plates and window along the bottom, divided by a wall that holds nothing. In
+# A the lanes meet round the far left end, so whatever crosses is walked round
+# (plate up, dish down: 6-13 steps). In B that end is shut and a hatch opens in
+# the wall under the right-hand pot, beside the window: the lanes are two
+# rooms and a dish crosses in two steps, hand to hand. The cooks have to be in
+# different lanes when it opens, and plates for A are best passed up through
+# the hatch before it shuts (it loses what is on it).
+_hatch_0_a = """
+WW0WPWPWW
+W  A    W
+W NNNNNNW
+W  A    W
+WWBWWWWXW
+"""
+_hatch_0_b = """
+WW0WPWPWW
+W  A    W
+WNNNNNWNW
+W  A    W
+WWBWWWWXW
+"""
+hatch_0 = _alternating_role_phases(_hatch_0_a, _hatch_0_b)
+
+# Plug-0: a kitchen of two bays joined by a doorway, onions and a pot on the
+# left, plates and the window on the right; the rest of the wall holds
+# nothing. In B the doorway itself becomes a pot: the bays are cut apart and
+# the soup is the only thing that crosses -- the left cook loads it, the right
+# cook plates it. A pair caught on one side when it closes cannot deliver
+# until it reopens; when it reopens the doorway pot is emptied, so its soup
+# has to be out first.
+_plug_0_a = """
+WW0WWWBWW
+W   N   W
+PA     AX
+W   N   W
+WWWWWWWWW
+"""
+_plug_0_b = """
+WW0WWWBWW
+W   N   W
+PA  P  AX
+W   N   W
+WWWWWWWWW
+"""
+plug_0 = _alternating_role_phases(_plug_0_a, _plug_0_b)
+
+# Lockout-0: one room round a counter island, with two pots on the top wall.
+# The right-hand pot stands in a nook one cell deep; in B the nook's mouth is
+# walled up, so the pair shares the left pot and whatever is in the right one
+# waits, untouched, until A reopens it.
+_lockout_0_a = """
+WWPWWWPWW
+W A     W
+0  WWW  B
+W     A W
+WWWWXWWWW
+"""
+_lockout_0_b = """
+WWPWWWPWW
+W A   W W
+0  WWW  B
+W     A W
+WWWWXWWWW
+"""
+lockout_0 = _alternating_role_phases(_lockout_0_a, _lockout_0_b)
+
+# Crossover-0: Swivel-0's wall, but its two pots face opposite bays and both
+# turn at each change, so each cook always has one pot and every pot changes
+# hands: the soup the left cook started is plated by the right one, and the
+# one the right cook started (from onions passed over) needs a plate passed
+# back to the left.
+_crossover_0_a = """
+WW0WWWBWW
+W   PW  W
+WA  W  AW
+W   W   W
+W  WP   X
+WWWWWWWWW
+"""
+_crossover_0_b = """
+WW0WWWBWW
+W  WP   W
+WA  W  AW
+W   W   W
+W   PW  X
+WWWWWWWWW
+"""
+crossover_0 = _alternating_role_phases(_crossover_0_a, _crossover_0_b)
+
+
+# Partition with a wall three cells thick (10-22, user: "3-3-3-1(문)"): split_0
+# and split_1 with the dividing wall widened from one cell to three on every
+# row except the doorway's, which stays one cell thick (both bays reach in to
+# it). Every station stays on its side (the right-hand bay moves two columns
+# out). Open (A), the doorway row is floor across; closed (B), its middle cell
+# is a counter and the only place where the bays can hand anything over --
+# a three-thick wall passes nothing.
+_split_thick_0_a = """
+WW0WRWBWW
+P  NNN  X
+WA WWW  W
+W       W
+P  WWW AB
+WWWWWWWXW
+"""
+_split_thick_0_b = """
+WW0WRWBWW
+P  NNN  X
+WA WWW  W
+W   W   W
+P  WWW AB
+WWWWWWWXW
+"""
+split_thick_0 = _alternating_role_phases(_split_thick_0_a, _split_thick_0_b)
+
+_split_thick_1_a = """
+WWWWWRWXXBW
+W   WWW   W
+WA  WWW  AW
+W   NNN   W
+0   WWW   W
+P         W
+WPWWWWWBWWW
+"""
+_split_thick_1_b = """
+WWWWWRWXXBW
+W   WWW   W
+WA  WWW  AW
+W   NNN   W
+0   WWW   W
+P    W    W
+WPWWWWWBWWW
+"""
+split_thick_1 = _alternating_role_phases(_split_thick_1_a, _split_thick_1_b)
+
+
+# Family pools of 10-22 (user: "한 맵에서 여러 변환이 가능하고, 어떤 변환이
+# 가능한지는 모르는거다"). The pools themselves -- every map of a family with
+# its phase A and several changed kitchens, one drawn at each change -- are
+# built in ``layout_pools``; the kitchens they need that were not registered
+# before are added here, after every existing name so none of those moves.
+# Each is registered as an ordinary A <-> B layout too (B = its first
+# change), so it can be rendered or run alone.
+#
+# split_2 is the name the family experiment gives split_thick_0 (10-22, user):
+# the same phase data under a second name. (A split_2 existed before the 08-25
+# re-indexing, 664b5d0, and was removed; runs of that time named split_2
+# trained on a different kitchen.)
+split_2 = split_thick_0
+
+# outage_3, the third Blackout kitchen to train on (10-22, user: "blackout은
+# 맵 하나 추가"): a ring round a counter island. The plate pile is at the left
+# end of the ring and the serving window at the right end, a pot and an onion
+# pile on each long side, so a dish always crosses the kitchen; in B the
+# plate pile goes dark, like outage_0 and outage_1.
+_outage_3_a = """
+WWWW0WPWWWW
+W A       W
+B WWWRWWW X
+W       A W
+WWWWPW0WWWW
+"""
+_outage_3_b = """
+WWWW0WPWWWW
+W A       W
+W WWWRWWW X
+W       A W
+WWWWPW0WWWW
+"""
+outage_3 = _alternating_role_phases(_outage_3_a, _outage_3_b)
+
+# Kitchens kept out of the family pools' training, for the unseen-map test.
+#
+# split_unseen: Partition across, not along -- an upper bay with the onions
+# and pots over a lower one with the plates and windows, joined by a doorway
+# in the dividing wall; in B the doorway closes into a counter.
+_split_unseen_a = """
+WW0WRWPWW
+P  A    W
+W       W
+WWNWW WWW
+W       W
+B   A   X
+WWWWBWXWW
+"""
+_split_unseen_b = """
+WW0WRWPWW
+P  A    W
+W       W
+WWNWWWWWW
+W       W
+B   A   X
+WWWWBWXWW
+"""
+split_unseen = _alternating_role_phases(_split_unseen_a, _split_unseen_b)
+
+# outage_unseen: one room round a pillar that holds nothing, the plate pile
+# and the window both at its left end, the onions at its right and a pot in
+# the middle of each long wall; in B the plate pile goes dark.
+_outage_unseen_a = """
+WWWWWPWWWWW
+B A       0
+W   NNN   W
+X       A 0
+WWWWWPWWWWW
+"""
+_outage_unseen_b = """
+WWWWWPWWWWW
+W A       0
+W   NNN   W
+X       A 0
+WWWWWPWWWWW
+"""
+outage_unseen = _alternating_role_phases(_outage_unseen_a, _outage_unseen_b)
+
+# distance_unseen: distance_1's comparative advantage turned on its side -- an
+# upper and a lower room sharing the two pots in the wall between them. In A
+# the upper cook has the onions beside the pots and the window far off, the
+# lower cook the window beside them and the onions far off; in B the onions
+# and windows trade places, so the cheap loops trade cooks.
+_distance_unseen_a = """
+WWWWW0WWWWW
+X    A    B
+W         W
+WWWWPWPWWWW
+W         W
+0    A    B
+WWWWWXWWWWW
+"""
+_distance_unseen_b = """
+WWWWWXWWWWW
+0    A    B
+W         W
+WWWWPWPWWWW
+W         W
+X    A    B
+WWWWW0WWWWW
+"""
+distance_unseen = _alternating_role_phases(_distance_unseen_a, _distance_unseen_b)

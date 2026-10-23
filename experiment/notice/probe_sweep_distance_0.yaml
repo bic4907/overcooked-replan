@@ -1,0 +1,45 @@
+# Section 6.2 on distance_0 alone, after the heuristic cook was taught to
+# work the recipe-priority kitchen. Two faults kept it from cooking there:
+# it read only the first ingredient any pot was short of, so a recipe of two
+# onions and a tomato left it fetching onions for the whole phase; and,
+# holding the only half with ingredient piles, it handed every pickup across
+# the boundary instead of filling its own pots. The other five kitchens are
+# untouched -- their halves either share a region or each hold a pile, so
+# the giving rule cannot fire, and their recipes have one ingredient.
+# Logged into the same 0927 project as the rest of the section; the runs of
+# 2026-09-27 for this kitchen are superseded and told apart by date.
+# 1 kitchen x 2 baselines = 2 runs, about 2.5 minutes each.
+entity: cilab-overcooked
+project: overcooked-v3-notice-probe-10seed-0927
+program: experiment/notice/probe_preparation.py
+name: notice-probe-distance_0-planner-0928
+method: grid
+metric:
+  goal: maximize
+  name: initiation/delta
+
+parameters:
+  layout:
+    values: [distance_0]
+  arm:
+    values: [rnn, fcp]
+  informed-seat:
+    value: 0
+  seeds:
+    value: 10
+  min-seeds:
+    value: 6
+  streams:
+    value: 3
+  partner-knowledge:
+    value: static
+  entity:
+    value: cilab-overcooked
+  project:
+    value: overcooked-v3-notice-probe-10seed-0927
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - ${args_no_equals}

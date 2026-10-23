@@ -1,0 +1,33 @@
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: ippo-rnn-blackout
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+# Step 4. Recurrent IPPO. Owes nothing to the FCP steps.
+parameters:
+  scenario:
+    values:
+      - outage_0
+      - outage_1
+  TRANSITION_OBSERVER:
+    value: both
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-ippo-rnn-blackout_train
+  SAVES_DIR:
+    value: saves/blackout/ippo_rnn
+  recording:
+    value: disabled
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - --config-name
+  - ippo_rnn_transition_window_overcooked_v3
+  - ${args_no_hyphens}

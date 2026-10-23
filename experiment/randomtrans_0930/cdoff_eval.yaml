@@ -1,0 +1,71 @@
+# Ten-seed cross-play of the random-placement controls, alert OFF.
+# Same evaluator and settings as the 0921 ten-seed evaluations.
+# 18 kitchens = 18 runs.
+program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+name: randomtrans-cdoff-eval-10seed
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    values:
+      - rs_v3_split_0_block0
+      - rs_v3_split_0_block1
+      - rs_v3_split_0_block2
+      - rs_v3_split_1_block0
+      - rs_v3_split_1_block1
+      - rs_v3_split_1_block2
+      - rs_v3_outage_0_remove_ingredient
+      - rs_v3_outage_0_remove_pot
+      - rs_v3_outage_0_remove_serve
+      - rs_v3_outage_1_remove_ingredient
+      - rs_v3_outage_1_remove_pot
+      - rs_v3_outage_1_remove_serve
+      - rs_v3_distance_0_move0
+      - rs_v3_distance_0_move1
+      - rs_v3_distance_0_move2
+      - rs_v3_distance_1_swap0
+      - rs_v3_distance_1_swap1
+      - rs_v3_distance_1_swap2
+  algorithms:
+    value: IPPO
+  transition-observer:
+    value: none
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-randomtrans-ippo-cdoff-rnn-0930_eval
+  workers-per-gpu:
+    value: 4
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-randomtrans-ippo-cdoff-rnn-0930_train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - '6'
+  - '7'
+  - '8'
+  - '9'
+  - ${args_no_equals}

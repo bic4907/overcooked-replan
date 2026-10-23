@@ -1,0 +1,41 @@
+program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+name: ippo-cnn-blackout-seedwise-xp
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+# Step 7. Run only after 06 has finished.
+parameters:
+  algorithms:
+    value: IPPO-CNN
+  layout:
+    values:
+      - outage_0
+      - outage_1
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  workers-per-gpu:
+    value: 8
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-ippo-cnn-blackout_eval
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-ippo-cnn-blackout_train
+  - --seeds
+  - "0"
+  - "1"
+  - "2"
+  - "3"
+  - "4"
+  - "5"
+  - ${args_no_equals}

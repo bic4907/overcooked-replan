@@ -1,0 +1,43 @@
+# RETIRED 2026-09-27. The Inversion endpoint no longer reads a supplier's
+# role switch, and the informed cook stands on the same designed cell in
+# either seat, so seat 1 adds nothing; probe_sweep.yaml covers all three
+# scenarios on seat 0. Kept for the record of the 0923 runs.
+#
+# Section 6.2 on the Inversion pair with the informed agent in seat 1 -- the
+# supplier, whose switch to plate work is the endpoint Table 1 names. Only
+# the arms that trained with the warning on both seats belong here: the
+# alert-A policies never saw a warning in seat 1, so masking it there would
+# intervene on a channel they never learned to read.
+# 2 kitchens x 2 baselines = 4 runs.
+program: experiment/notice/probe_preparation.py
+name: notice-probe-10seed-inversion-seat1-0923
+method: grid
+metric:
+  goal: maximize
+  name: initiation/delta
+
+parameters:
+  layout:
+    values: [distance_0, distance_1]
+  arm:
+    values: [rnn, fcp]
+  informed-seat:
+    value: 1
+  seeds:
+    value: 10
+  min-seeds:
+    value: 6
+  streams:
+    value: 3
+  partner-knowledge:
+    value: static
+  entity:
+    value: cilab-overcooked
+  project:
+    value: overcooked-v3-notice-probe-10seed-0923
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - ${args_no_equals}

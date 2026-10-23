@@ -1,0 +1,55 @@
+# Time-only arm of the alert-window setting p = 4% (10-19, user): the same kitchens,
+# 600-step episodes and schedule as experiment/bernoulli_1014/hm50each_p04_alert_window_train*.yaml
+# (75 still steps at the start and after every change, then each step changes with
+# probability 4%), but no alert: transition_alert_scope=time puts step / 600 in the
+# countdown channel and leaves the change mask empty (same 31 channels). An agent can
+# only infer from the clock and the changes it has seen when the kitchen may change.
+# Six benchmark kitchens and distance_2, 6 seeds = 42 runs. Training config otherwise
+# identical to the alert-window arm.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: bernoulli-hm50each-p04-time-only-rnn-1020
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - split_0
+      - split_1
+      - outage_0
+      - outage_1
+      - distance_0
+      - distance_1
+      - distance_2
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ARCHITECTURE:
+    value: rnn
+  ENV_KWARGS.layout_mode:
+    value: bernoulli_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-bernoulli-hm50each-p04-ippo-time-only-rnn-1020_train
+  WANDB_GROUP:
+    value: bernoulli_schedule
+  LAYOUT_REVISION:
+    value: bernoulli-hm50each-p04-time-only-1020
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.transition_alert_scope=time
+  - ++ENV_KWARGS.schedule_honeymoon_steps=75
+  - ++ENV_KWARGS.schedule_change_prob=0.04
+  - ++ENV_KWARGS.schedule_still_after_change=true
+  - ${args_no_hyphens}

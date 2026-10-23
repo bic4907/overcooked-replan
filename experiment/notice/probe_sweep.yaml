@@ -1,0 +1,49 @@
+# Section 6.2, the advance-notice intervention, on the ten-seed 0921
+# policies. One run per (kitchen, baseline): the kitchen's 100 probe states
+# played from ten training seeds under three partner streams, twice --
+# warning gated on, warning masked -- for 3,000 paired rollouts per arm.
+# The informed cook always stands on the kitchen's designed cell, so the
+# seat only chooses which policy head plays it; seat 0 is the one every arm
+# trained with, including alert-A, so all three arms share it.
+# 6 kitchens x 2 baselines = 12 runs, about 2.5 minutes each.
+#
+# Endpoints (probe_preparation.py, Table 1):
+#   Partition  cross into the other future room and end apart from the partner
+#   Blackout   take a fresh plate from a dispenser before they vanish;
+#              completion sets it down again instead of carrying it through
+#   Inversion  wait where the ingredient supply the change switches on will be
+#              nearest; completion draws from it after the boundary
+entity: cilab-overcooked
+project: overcooked-v3-notice-probe-10seed-0927
+program: experiment/notice/probe_preparation.py
+name: notice-probe-10seed-0927
+method: grid
+metric:
+  goal: maximize
+  name: initiation/delta
+
+parameters:
+  layout:
+    values: [split_0, split_1, outage_0, outage_1, distance_0, distance_1]
+  arm:
+    values: [rnn, fcp]
+  informed-seat:
+    value: 0
+  seeds:
+    value: 10
+  min-seeds:
+    value: 6
+  streams:
+    value: 3
+  partner-knowledge:
+    value: static
+  entity:
+    value: cilab-overcooked
+  project:
+    value: overcooked-v3-notice-probe-10seed-0927
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - ${args_no_equals}

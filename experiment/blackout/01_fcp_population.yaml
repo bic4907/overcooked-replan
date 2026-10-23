@@ -1,0 +1,34 @@
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: fcp-blackout-population
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+# Step 1. Two kitchens x six seeds = 12 runs, each writing 10%, 50% and
+# 100% snapshots, so each kitchen ends with eighteen frozen partners.
+parameters:
+  scenario:
+    values:
+      - outage_0
+      - outage_1
+  TRANSITION_OBSERVER:
+    value: both
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-fcp-blackout_population
+  POPULATION_ROOT:
+    value: saves/blackout/population
+  recording:
+    value: disabled
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - --config-name
+  - fcp_population_transition_window_overcooked_v3
+  - ${args_no_hyphens}

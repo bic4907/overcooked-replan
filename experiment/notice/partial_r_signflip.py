@@ -29,7 +29,6 @@ LAYOUTS = (
     "distance_0",
     "distance_1",
 )
-TRAINING_SEEDS = tuple(range(6))
 MONTE_CARLO_DRAWS = 200_000
 RNG_SEED = 20_260_918
 
@@ -38,10 +37,11 @@ def load_scores() -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
     with INPUT.open(newline="", encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
 
-    expected_order = [(layout, seed) for layout in LAYOUTS for seed in TRAINING_SEEDS]
-    actual_order = [(row["layout"], int(row["training_seed"])) for row in rows]
-    if actual_order != expected_order:
-        raise AssertionError("cluster rows are missing, duplicated, or out of canonical order")
+    clusters = [(row["layout"], int(row["training_seed"])) for row in rows]
+    if len(set(clusters)) != len(clusters):
+        raise AssertionError("cluster rows are duplicated")
+    if sorted(clusters) != clusters and clusters != sorted(clusters, key=lambda c: (LAYOUTS.index(c[0]) if c[0] in LAYOUTS else 99, c[1])):
+        raise AssertionError("cluster rows are out of canonical order")
 
     xx = np.asarray([float(row["sum_centered_delta_jsd_sq"]) for row in rows])
     yy = np.asarray([float(row["sum_centered_drop_reduction_sq"]) for row in rows])

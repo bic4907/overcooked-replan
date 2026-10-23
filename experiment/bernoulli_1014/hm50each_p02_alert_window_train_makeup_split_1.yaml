@@ -1,0 +1,52 @@
+# Makeup for hm50each_p02_alert_window_train: split_1 seed 2 died of OOM on worker05
+# 10-15 18:29 (another user's job on the GPU); W&B does not hand it out again.
+# Bernoulli-timed changes on the six benchmark kitchens, the alert on from when changes become possible until the kitchen changes (alert_window).
+# An episode is 600 steps; 50 still steps at the start and after every change, then each step changes with probability 2% (about 5.6 changes an episode)
+# (layout_mode bernoulli_schedule). The kitchens alternate A -> B -> A ...;
+# When changes come depends on the reset key alone: the same seed gives the
+# same change steps on every kitchen and under alert on and off, and every
+# episode its own. Training config otherwise the 0921 campaign's.
+# Arm alert_window (transition_alert_scope window, 10-15 user): the alert is off
+# through each 50-step still stretch and on from its end until the kitchen
+# changes -- countdown feature 1 and the cells the A <-> B change touches.
+# 6 kitchens x 6 seeds = 36 runs.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: bernoulli-hm50each-p02-alert-window-rnn-1015-makeup-split_1
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: split_1
+  SEED:
+    values: [2]
+  ARCHITECTURE:
+    value: rnn
+  ENV_KWARGS.layout_mode:
+    value: bernoulli_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-bernoulli-hm50each-p02-ippo-alert-window-rnn-1015_train
+  WANDB_GROUP:
+    value: bernoulli_schedule
+  LAYOUT_REVISION:
+    value: bernoulli-hm50each-p02-1015
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.transition_alert_scope=window
+  - ++ENV_KWARGS.schedule_honeymoon_steps=50
+  - ++ENV_KWARGS.schedule_change_prob=0.02
+  - ++ENV_KWARGS.schedule_still_after_change=true
+  - ${args_no_hyphens}

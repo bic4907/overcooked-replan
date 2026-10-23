@@ -105,6 +105,19 @@ class State(BaseState):
         default_factory=lambda: jnp.array(False)
     )
 
+    # When each phase of a randomly timed schedule ends (layout_mode
+    # random_schedule); empty for the fixed schedules, which read their ends
+    # off the layout.
+    schedule_ends: jax.Array = struct.field(
+        default_factory=lambda: jnp.zeros((0,), dtype=jnp.int32)
+    )
+
+    # A layout pool's kitchen after each number of changes (flat phase
+    # indices, drawn at reset); empty for a single map.
+    phase_sequence: jax.Array = struct.field(
+        default_factory=lambda: jnp.zeros((0,), dtype=jnp.int32)
+    )
+
 
 class OvercookedV3Base(MultiAgentEnv):
     """Vanilla Overcooked"""

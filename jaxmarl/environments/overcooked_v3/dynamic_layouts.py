@@ -196,6 +196,51 @@ class DynamicLayout:
         return sum(phase.steps for phase in self.phases)
 
 
+@dataclass(frozen=True)
+class DynamicLayoutPool(DynamicLayout):
+    """Several kitchens of one change family in one layout (10-22).
+
+    Every map brings its phase A and one or more changed kitchens of the
+    family (its transforms); ``phases`` holds them flattened, map by map, A
+    first and its transforms after it, all padded to one grid so one network
+    plays every map. The environment draws a map at reset and, at every
+    change out of A, one of that map's transforms (``layout_pools``). The
+    phases' ``steps`` are not used: a pool runs only under a drawn or
+    periodic schedule.
+    """
+
+    map_names: Tuple[str, ...] = ()
+    map_transform_names: Tuple[Tuple[str, ...], ...] = ()
+    family: str = ""
+
+    def __post_init__(self):
+        super().__post_init__()
+        object.__setattr__(self, "map_names", tuple(self.map_names))
+        object.__setattr__(
+            self,
+            "map_transform_names",
+            tuple(tuple(names) for names in self.map_transform_names),
+        )
+        if not self.map_names or len(self.map_names) != len(self.map_transform_names):
+            raise ValueError("A layout pool needs one transform list per map")
+        if any(not names for names in self.map_transform_names):
+            raise ValueError("Every map of a layout pool needs at least one transform")
+        expected = sum(1 + len(names) for names in self.map_transform_names)
+        if len(self.phases) != expected:
+            raise ValueError(
+                f"A layout pool of these maps has {expected} phases, got {len(self.phases)}"
+            )
+
+    @property
+    def map_starts(self) -> Tuple[int, ...]:
+        """Index in ``phases`` of every map's phase A."""
+        starts, index = [], 0
+        for names in self.map_transform_names:
+            starts.append(index)
+            index += 1 + len(names)
+        return tuple(starts)
+
+
 ROLE_SCENARIO_LAYOUTS = {
     "split": (
         "split", "split_0", "split_1", "split_narrow",
@@ -346,6 +391,7 @@ __all__ = [
     "HARD_EVAL_PHASE_ORDER",
     "DynamicLayout",
     "DynamicLayoutPhase",
+    "DynamicLayoutPool",
     "POLICY_SWITCH_BASE_LAYOUTS",
     "ROLE_SCENARIO_LAYOUTS",
     "ROLE_SCENARIO_LAYOUT_NAMES",
@@ -361,3 +407,8 @@ __all__ = [
 from jaxmarl.environments.overcooked_v3 import random_shift_layouts  # noqa: E402
 
 random_shift_layouts.register_diagnostic_layouts()
+
+# The family pools of 10-22 (layout_pools), appended after every other name.
+from jaxmarl.environments.overcooked_v3 import layout_pools  # noqa: E402
+
+layout_pools.register_layout_pools()

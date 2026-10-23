@@ -1,0 +1,52 @@
+# test_time_wide, swap edit: cdon arm, recurrent.
+#
+# One cell -- one handcrafted OvercookedV2 kitchen, one edit of one kind,
+# frozen in jaxmarl/environments/overcooked_v3/shift_diagnostic_data.py. The
+# kitchen keeps what makes it a V2 kitchen: several ingredients, its own list
+# of possible recipes, and the recipe indicator that names one of them.
+#
+# The axis is the transition signal. Both arms train on the schedule that
+# crosses boundaries and differ only in whether the countdown and change-mask
+# channels can be read, so they share an observation width and differ in one
+# thing. This arm reads the signal: observer both.
+
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: v2-test_time_wide-swap-cdon-train
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: shift_diagnostic
+  ENV_KWARGS.layout:
+    value: rs_v2_test_time_wide_swap
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ENV_KWARGS.layout_mode:
+    value: cyclic
+  TRANSITION_OBSERVER:
+    value: both
+  ALGORITHM:
+    value: IPPO-RNN-cdon
+  NUM_SEEDS:
+    value: 1
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v2map-ippo-cdon-rnn-0918_train
+  SAVES_DIR:
+    value: saves/shift_diagnostic_v2_0918/cdon
+  WANDB_TAGS:
+    value: "[0918, shift-diagnostic, v2-kitchens, IPPO-RNN, cdon, test_time_wide, swap]"
+  recording:
+    value: disabled
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - --config-name
+  - ippo_rnn_transition_window_overcooked_v3
+  - ${args_no_hyphens}

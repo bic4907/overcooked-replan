@@ -35,8 +35,12 @@ TRACES = ROOT / "outputs/notice/traces"
 PX = 128                       # rendered pixels per tile
 TILE_IN = 0.16                 # one tile, in inches, in every panel
 PT = TILE_IN * 72
-#: FRAME marks the tiles the boundary changes: the Google palette's Orange.
-RED, BLUE, FRAME = "#E8322A", "#2F5FD0", "#E37400"
+#: FRAME marks the tiles the boundary changes, in the orange of Figure 3's
+#: before-and-after layouts.
+RED, BLUE, FRAME = "#E8322A", "#2F5FD0", "#DF7900"
+#: A framed tile as Figure 3 draws one: the outline's width and its white
+#: halo's, in tiles, the two kept inside the tile.
+FRAME_LW, FRAME_HALO = 0.07, 0.145
 #: The frame round an item set down in the window, in the informed cook's red.
 PLACED = RED
 #: The viewer's own cook colours, so a ghost is the same shape and hue as the
@@ -47,12 +51,23 @@ AGENT_RED, AGENT_BLUE = "#ff0000", "#0000ff"
 LABELS = False
 
 POT_INK = "#333333"
+#: Draw the partner's route too; off, only the informed cook's is drawn.
+PARTNER_ROUTE = True
 #: How far, in tiles, each route sits off the cell centres (along both axes).
 ROUTE_OFFSET = 0.10   # the informed cook at 0.4 of a tile, its partner at 0.6
 
 
 def lw(frac):
     return frac * PT
+
+
+def outline(ax, x, y, colour=None, z=5):
+    """Frame cell (x, y) as Figure 3 frames a changed tile: an outline with a
+    white halo either side, set in so the halo stays inside the tile."""
+    inset = FRAME_HALO / 2 * PX
+    ax.add_patch(Rectangle((x * PX + inset, y * PX + inset), PX - 2 * inset, PX - 2 * inset,
+                           fill=False, edgecolor=colour or FRAME, linewidth=lw(FRAME_LW), zorder=z,
+                           path_effects=[pe.withStroke(linewidth=lw(FRAME_HALO), foreground="white")]))
 
 
 def halo(frac):
@@ -175,8 +190,10 @@ def held(ax, x, y, inv, alpha, z):
         for idx in range(6):
             dots += [idx] * (rest & 0x3)
             rest >>= 2
-        for (u, v), idx in zip(((0.65, 0.65), (0.85, 0.65), (0.75, 0.85)), dots):
-            ax.add_patch(C(at(u, v), 0.10 * PX, facecolor=INGREDIENT[idx], edgecolor="none",
+        # The soup's ingredients inside the plate's rim, rather than spilling
+        # past it as the viewer draws them.
+        for (u, v), idx in zip(((0.69, 0.70), (0.81, 0.70), (0.75, 0.81)), dots):
+            ax.add_patch(C(at(u, v), 0.06 * PX, facecolor=INGREDIENT[idx], edgecolor="none",
                            alpha=alpha, zorder=z + 0.1))
         return
     rest, idx = inv >> 2, 0
@@ -367,8 +384,7 @@ def placed_items(ax, record, arm):
                                facecolor=INGREDIENT[idx], zorder=6.6))
         # Framed like the tiles the boundary changes, in the informed cook's
         # colour.
-        ax.add_patch(Rectangle((x * PX, y * PX), PX, PX, fill=False, edgecolor=PLACED,
-                               linewidth=lw(0.07), zorder=7))
+        outline(ax, x, y, PLACED, z=7)
 
 
 def passing_items(ax, record, arm):
@@ -397,8 +413,7 @@ def panel(ax, record, image, arm, kind, trail="line"):
     ax.imshow(image, interpolation="none", extent=(0, w * PX, h * PX, 0))
     a, b = np.asarray(record["static_a"]), np.asarray(record["static_b"])
     for y, x in zip(*np.where(a != b)):
-        ax.add_patch(Rectangle((x * PX, y * PX), PX, PX, fill=False, edgecolor=FRAME,
-                               linewidth=lw(0.07), zorder=5))
+        outline(ax, x, y)
     xy = np.asarray(record[arm]["xy"])[: record["pre"] + 1]
     if trail == "ghost":
         facing = np.asarray(record[arm]["dir"])[: record["pre"] + 1]
@@ -425,9 +440,11 @@ def panel(ax, record, image, arm, kind, trail="line"):
         # reach it, and the informed route over everything of the partner's.
         # Routes that never share a cell keep to the cell centres.
         shared = {tuple(c) for c in xy[:, 0].tolist()} & {tuple(c) for c in xy[:, 1].tolist()}
-        apart = ROUTE_OFFSET if shared else 0.0
+        # Alone, the informed cook's route keeps to the cell centres.
+        apart = ROUTE_OFFSET if shared and PARTNER_ROUTE else 0.0
         walk(ax, xy[:, 0], RED, placed=placed, z=6.0, offset=-apart)
-        walk(ax, xy[:, 1], BLUE, dashed=True, placed=placed, z=5.0, offset=apart)
+        if PARTNER_ROUTE:
+            walk(ax, xy[:, 1], BLUE, dashed=True, placed=placed, z=5.0, offset=apart)
         # Each cook in its route's colour, so the line and the cook read as one.
         cook(ax, xy[-1, 1], facing[-1, 1], inv[-1, 1], BLUE, z=5.5)
         cook(ax, xy[-1, 0], facing[-1, 0], inv[-1, 0], RED, z=6.5)

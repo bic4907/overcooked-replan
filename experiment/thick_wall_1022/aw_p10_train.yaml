@@ -1,0 +1,45 @@
+# Partition with a three-thick wall (3-3-3-1: one-cell doorway, the only hand-over point when closed), split_thick_0/1 (10-22, user). p = 10%.
+# Alert-window RNN: 2 kitchens x seeds 0-9 = 20 runs, into the alert-window train project.
+# Layouts appended to dynamic_layout_data.py, design in outputs/new_maps_1022/DESIGN.md. Not committed.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: bernoulli-hm50each-p10-alert-window-rnn-1015-thickwall
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - split_thick_0
+      - split_thick_1
+  SEED:
+    values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  ARCHITECTURE:
+    value: rnn
+  ENV_KWARGS.layout_mode:
+    value: bernoulli_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-bernoulli-hm50each-p10-ippo-alert-window-rnn-1015_train
+  WANDB_GROUP:
+    value: bernoulli_schedule
+  LAYOUT_REVISION:
+    value: bernoulli-hm50each-p10-1015
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.transition_alert_scope=window
+  - ++ENV_KWARGS.schedule_honeymoon_steps=90
+  - ++ENV_KWARGS.schedule_change_prob=0.1
+  - ++ENV_KWARGS.schedule_still_after_change=true
+  - ${args_no_hyphens}

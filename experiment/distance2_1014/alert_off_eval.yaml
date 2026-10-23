@@ -1,0 +1,41 @@
+# Self-play and six-seed cross-play of distance_2, no alert, as the 0921
+# campaign scores the benchmark kitchens (20 episodes of 450 steps). Run after
+# alert_off_train ends. 1 run.
+program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+name: distance2-alert-off-eval-6seed
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  algorithms:
+    value: IPPO
+  layout:
+    value: distance_2
+  transition-observer:
+    value: none
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  workers-per-gpu:
+    value: 4
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-distance2-ippo-alert-off-rnn-1014_eval
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-distance2-ippo-alert-off-rnn-1014_train
+  - --seeds
+  - "0"
+  - "1"
+  - "2"
+  - "3"
+  - "4"
+  - "5"
+  - ${args_no_equals}

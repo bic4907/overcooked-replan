@@ -1,0 +1,35 @@
+program: baselines/FCP/fcp_overcooked_v3.py
+name: fcp-blackout-best-response
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+# Step 2. Run only after 01 has finished on the same filesystem.
+parameters:
+  scenario:
+    values:
+      - outage_0
+      - outage_1
+  TRANSITION_OBSERVER:
+    value: both
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-fcp-blackout_train
+  POPULATION_ROOT:
+    value: saves/blackout/population
+  SAVES_DIR:
+    value: saves/blackout/fcp
+  recording:
+    value: disabled
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - --config-name
+  - fcp_transition_window_overcooked_v3
+  - ${args_no_hyphens}

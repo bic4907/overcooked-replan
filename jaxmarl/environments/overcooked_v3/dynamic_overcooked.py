@@ -18,6 +18,7 @@ from jaxmarl.environments.overcooked_v3.common import (
 )
 from jaxmarl.environments.overcooked_v3.dynamic_layouts import (
     DynamicLayout,
+    DynamicLayoutPool,
     dynamic_layouts,
 )
 from jaxmarl.environments.overcooked_v3.overcooked import (
@@ -45,6 +46,16 @@ class OvercookedV3(OvercookedV3Base):
         transition_warning_steps: int = 20,
         max_steps: int = 450,
         layout_mode: str = "cyclic",
+        schedule_honeymoon_steps: int = 50,
+        schedule_min_gap: int = 30,
+        schedule_tail_steps: int = 30,
+        schedule_change_prob: float = 0.01,
+        schedule_period: int = 100,
+        transition_alert_scope: str = "every",
+        schedule_still_after_change: bool = False,
+        cancel_layout_changes: bool = False,
+        pool_maps=None,
+        pool_transforms=None,
         **kwargs,
     ):
         if transition_observer not in self.TRANSITION_OBSERVERS:
@@ -58,8 +69,36 @@ class OvercookedV3(OvercookedV3Base):
             raise ValueError("transition_warning_steps must be a positive integer")
         if transition_warning_steps <= 0:
             raise ValueError("transition_warning_steps must be a positive integer")
-        if layout_mode not in {"cyclic", "episode_random"}:
-            raise ValueError("layout_mode must be 'cyclic' or 'episode_random'")
+        if layout_mode not in {"cyclic", "episode_random", "random_schedule", "bernoulli_schedule",
+                               "periodic_schedule"}:
+            raise ValueError(
+                "layout_mode must be 'cyclic', 'episode_random', 'random_schedule', "
+                "'bernoulli_schedule' or 'periodic_schedule'"
+            )
+        # random_schedule walks the authored phases in order, A -> B -> A ...,
+        # but draws when each change comes afresh every episode: none in the
+        # first schedule_honeymoon_steps, at least schedule_min_gap apart, and
+        # the last at least schedule_tail_steps before max_steps. The authored
+        # phase lengths are not used.
+        self.schedule_honeymoon_steps = int(schedule_honeymoon_steps)
+        self.schedule_min_gap = int(schedule_min_gap)
+        self.schedule_tail_steps = int(schedule_tail_steps)
+        # bernoulli_schedule: after the first schedule_honeymoon_steps (0 for
+        # none), every step on its own changes the kitchen with probability
+        # schedule_change_prob, so the number of changes varies from episode
+        # to episode. The phases are walked in order and wrap round,
+        # A -> B -> A ...
+        self.schedule_change_prob = float(schedule_change_prob)
+        # With schedule_still_after_change the still stretch follows every
+        # change, not only the episode's start: after each change the kitchen
+        # holds for schedule_honeymoon_steps before it may change again (10-15,
+        # user). Without it (the 10-14 runs), only the start is still.
+        self.schedule_still_after_change = bool(schedule_still_after_change)
+        # periodic_schedule changes the kitchen every schedule_period steps,
+        # the same in every episode (the authored phase lengths are not used).
+        self.schedule_period = int(schedule_period)
+        # All three keep their change steps in the state, set at reset.
+        self.drawn_schedule = layout_mode in ("random_schedule", "bernoulli_schedule", "periodic_schedule")
 
         self.layout_mode = layout_mode
         self.include_transition_countdown = include_transition_countdown
@@ -70,6 +109,34 @@ class OvercookedV3(OvercookedV3Base):
         )
         self.transition_observer = transition_observer
         self.transition_warning_steps = transition_warning_steps
+        # transition_alert_scope "every" counts down to every change. "once"
+        # raises the alert on a single step, the one at which the still
+        # stretch at the start of a drawn or periodic schedule ends (step
+        # schedule_honeymoon_steps, or schedule_period under periodic_schedule;
+        # step 0, the first observation, when there is no still stretch):
+        # the countdown feature reads 1 and the mask shows the cells the
+        # A <-> B change touches. Nothing else is ever alerted.
+        # "window" (10-15, user) keeps the alert on from the step changes
+        # become possible until the kitchen changes: off through each still
+        # stretch, on through the open stretch that follows it.
+        # "time" (10-19, user) gives no alert at all: the countdown feature
+        # carries the episode clock, step / max_steps, and the change mask
+        # stays empty, so an agent can only infer from the clock and the
+        # changes it has seen when the kitchen may change next.
+        if transition_alert_scope not in ("every", "once", "window", "time"):
+            raise ValueError("transition_alert_scope must be 'every', 'once', 'window' or 'time'")
+        self.transition_alert_scope = transition_alert_scope
+        self.honeymoon_end = (
+            self.schedule_period if layout_mode == "periodic_schedule" else self.schedule_honeymoon_steps
+        )
+        if transition_alert_scope in ("once", "window") and not self.drawn_schedule:
+            raise ValueError(f"transition_alert_scope {transition_alert_scope!r} needs a drawn or periodic schedule")
+        # Evaluation only (10-19, user: false alarms): the schedule and every
+        # alert run as drawn, but the kitchen never leaves its first phase,
+        # so each alert is followed by no change.
+        self.cancel_layout_changes = bool(cancel_layout_changes)
+        if self.cancel_layout_changes and not self.drawn_schedule:
+            raise ValueError("cancel_layout_changes needs a drawn or periodic schedule")
         if isinstance(layout, str):
             if layout not in dynamic_layouts:
                 raise ValueError(
@@ -85,6 +152,7 @@ class OvercookedV3(OvercookedV3Base):
             )
 
         self.dynamic_layout = dynamic_layout
+        self.is_pool = isinstance(dynamic_layout, DynamicLayoutPool)
         self.has_scheduled_recipes = any(
             phase.recipe is not None for phase in dynamic_layout.phases
         )
@@ -132,9 +200,32 @@ class OvercookedV3(OvercookedV3Base):
         )
         self.phase_ends = jnp.cumsum(self.phase_durations)
         self.cycle_steps = int(dynamic_layout.cycle_steps)
+        self.schedule_transitions = len(dynamic_layout.phases) - 1
+        self.schedule_phases = len(dynamic_layout.phases)
+        if layout_mode == "bernoulli_schedule":
+            if self.schedule_transitions < 1:
+                raise ValueError("bernoulli_schedule needs a layout with two or more phases")
+            # 1 is allowed (10-15): with schedule_still_after_change the kitchen
+            # then changes on the first step after every still stretch.
+            if not 0.0 < self.schedule_change_prob <= 1.0:
+                raise ValueError("schedule_change_prob must lie in (0, 1]")
+        if layout_mode == "periodic_schedule" and not 0 < self.schedule_period < max_steps:
+            raise ValueError("schedule_period must lie between 0 and max_steps")
+        if layout_mode == "random_schedule":
+            if self.schedule_transitions < 1:
+                raise ValueError("random_schedule needs a layout with two or more phases")
+            slack = self._schedule_slack(max_steps)
+            if slack < 0:
+                raise ValueError(
+                    f"random_schedule cannot fit {self.schedule_transitions} changes "
+                    f"{self.schedule_min_gap} apart between step "
+                    f"{self.schedule_honeymoon_steps} and "
+                    f"{max_steps - self.schedule_tail_steps}"
+                )
         self.unique_phase_indices = jnp.asarray(
             self._find_distinct_kitchens(dynamic_layout), dtype=jnp.int32
         )
+        self._setup_pool(dynamic_layout, pool_maps, pool_transforms)
 
         if self.num_agents != 2:
             raise ValueError(
@@ -149,6 +240,112 @@ class OvercookedV3(OvercookedV3Base):
             }[transition_observer],
             dtype=jnp.bool_,
         )
+
+    @staticmethod
+    def _pool_names(value, what):
+        """None, a name, names joined by '+', or a sequence of names."""
+        if value is None:
+            return None
+        if isinstance(value, str):
+            names = [name.strip() for name in value.split("+") if name.strip()]
+        else:
+            names = [str(name) for name in value]
+        if not names:
+            raise ValueError(f"{what} must name at least one entry")
+        return names
+
+    def _setup_pool(self, dynamic_layout, pool_maps, pool_transforms):
+        """Family pools (10-22): a map drawn per episode and a change drawn
+        at every departure from phase A, from the maps and changes allowed
+        (``pool_maps`` / ``pool_transforms`` narrow them for evaluation)."""
+        self.is_pool = isinstance(dynamic_layout, DynamicLayoutPool)
+        if not self.is_pool:
+            if pool_maps is not None or pool_transforms is not None:
+                raise ValueError("pool_maps and pool_transforms need a layout pool")
+            return
+        if self.layout_mode not in ("bernoulli_schedule", "periodic_schedule"):
+            raise ValueError(
+                "A layout pool runs under layout_mode 'periodic_schedule' or "
+                f"'bernoulli_schedule', not {self.layout_mode!r}"
+            )
+        map_names = list(dynamic_layout.map_names)
+        transform_vocab = sorted(
+            {name for names in dynamic_layout.map_transform_names for name in names}
+        )
+        maps = self._pool_names(pool_maps, "pool_maps")
+        transforms = self._pool_names(pool_transforms, "pool_transforms")
+        if maps is None:
+            maps = map_names
+        unknown = [name for name in maps if name not in map_names]
+        if unknown:
+            raise ValueError(f"pool_maps {unknown} are not maps of this pool: {map_names}")
+        if transforms is not None:
+            unknown = [name for name in transforms if name not in transform_vocab]
+            if unknown:
+                raise ValueError(
+                    f"pool_transforms {unknown} are not changes of this pool: {transform_vocab}"
+                )
+        starts = dynamic_layout.map_starts
+        allowed = []
+        for name in maps:
+            index = map_names.index(name)
+            changes = [
+                starts[index] + 1 + k
+                for k, change in enumerate(dynamic_layout.map_transform_names[index])
+                if transforms is None or change in transforms
+            ]
+            if not changes:
+                raise ValueError(f"No allowed change is left for pool map {name!r}")
+            allowed.append((index, changes))
+        widest = max(len(changes) for _, changes in allowed)
+        self.pool_map_names = tuple(map_names)
+        self.pool_transform_vocab = tuple(transform_vocab)
+        self.pool_allowed_maps = jnp.asarray([index for index, _ in allowed], dtype=jnp.int32)
+        self.pool_map_starts = jnp.asarray(starts, dtype=jnp.int32)
+        # Row r: the flat phases of allowed map r's allowed changes, padded
+        # with its first (never drawn: the draw stays below the count).
+        self.pool_allowed_changes = jnp.asarray(
+            [changes + changes[:1] * (widest - len(changes)) for _, changes in allowed],
+            dtype=jnp.int32,
+        )
+        self.pool_allowed_counts = jnp.asarray(
+            [len(changes) for _, changes in allowed], dtype=jnp.int32
+        )
+        phase_map, phase_change = [], []
+        for index, names in enumerate(dynamic_layout.map_transform_names):
+            phase_map += [index] * (1 + len(names))
+            phase_change += [-1] + [transform_vocab.index(name) for name in names]
+        self.pool_phase_map = jnp.asarray(phase_map, dtype=jnp.int32)
+        self.pool_phase_transform = jnp.asarray(phase_change, dtype=jnp.int32)
+
+    def sample_pool_sequence(self, key: PRNGKeyArray, length: int) -> jax.Array:
+        """The flat phase after each number of changes, 0 .. length - 1: the
+        drawn map's A after an even number, after an odd number one of its
+        allowed changes, each drawn uniformly and on its own."""
+        map_key, change_key = jax.random.split(key)
+        row = jax.random.randint(map_key, (), 0, self.pool_allowed_maps.shape[0])
+        start = self.pool_map_starts[self.pool_allowed_maps[row]]
+        draws = jax.random.randint(change_key, (length,), 0, self.pool_allowed_counts[row])
+        changes = self.pool_allowed_changes[row][draws]
+        return jnp.where(jnp.arange(length) % 2 == 0, start, changes).astype(jnp.int32)
+
+    def _pool_sequence_ready(self, ends, sequence) -> bool:
+        return (
+            self.is_pool
+            and sequence is not None
+            and sequence.shape[0] > 0
+            and not self._no_schedule(ends)
+        )
+
+    def _next_layout_index(self, step, layout_index, ends=None, sequence=None):
+        """The kitchen the coming change brings (shown by the change mask)."""
+        if not self._pool_sequence_ready(ends, sequence):
+            return (layout_index + 1) % self.phase_static_objects.shape[0]
+        coming = self._changes_so_far(step, ends) + 1
+        if self.cancel_layout_changes:
+            # The kitchen stays in A; show the change each alert announces.
+            coming = jnp.where(coming % 2 == 1, coming, coming - 1)
+        return sequence[coming]
 
     @staticmethod
     def _find_distinct_kitchens(dynamic_layout: DynamicLayout) -> list:
@@ -196,38 +393,157 @@ class OvercookedV3(OvercookedV3Base):
             ]
         return _append_transition_features(obs_shape, self.observation_type)
 
-    def get_layout_index(self, step: jax.Array) -> jax.Array:
+    def _schedule_slack(self, max_steps: int) -> int:
+        """Steps a random schedule may spread over beyond its fixed spacing."""
+        first = self.schedule_honeymoon_steps + 1
+        last = max_steps - self.schedule_tail_steps
+        return last - first - (self.schedule_transitions - 1) * self.schedule_min_gap
+
+    def sample_schedule_ends(self, key: PRNGKeyArray) -> jax.Array:
+        """Random change steps for one episode, as each phase's end.
+
+        Draw the changes' offsets into the slack, sort them, and space them by
+        the minimum gap: every change falls after the honeymoon, no two are
+        closer than the gap, and the last leaves the tail. The final phase
+        runs past the episode.
+        """
+        slack = self._schedule_slack(self.max_steps)
+        offsets = jnp.sort(
+            jax.random.randint(key, (self.schedule_transitions,), 0, slack + 1)
+        )
+        changes = (
+            self.schedule_honeymoon_steps
+            + 1
+            + offsets
+            + self.schedule_min_gap * jnp.arange(self.schedule_transitions)
+        )
+        return jnp.concatenate(
+            [changes, jnp.array([jnp.iinfo(jnp.int32).max], dtype=changes.dtype)]
+        ).astype(jnp.int32)
+
+    def sample_bernoulli_ends(self, key: PRNGKeyArray) -> jax.Array:
+        """Change steps for one episode under bernoulli_schedule.
+
+        Steps after the honeymoon, up to max_steps - 1, each change the
+        kitchen with probability schedule_change_prob, independently; the
+        drawn steps, sorted and padded with a step never reached to a fixed
+        length, are the phases' ends. The draw covers every step whatever the
+        honeymoon, so a key gives the same steps their same chances.
+        """
+        steps = jnp.arange(1, self.max_steps, dtype=jnp.int32)
+        change = jax.random.uniform(key, steps.shape) < self.schedule_change_prob
+        if self.schedule_still_after_change:
+            # Keep a drawn step only once the still stretch after the last kept
+            # change (or after the start) is over; the same draws as without.
+            def keep(last, step_change):
+                step, drawn = step_change
+                kept = drawn & (step > last + self.schedule_honeymoon_steps)
+                return jnp.where(kept, step, last), kept
+
+            _, change = jax.lax.scan(keep, jnp.int32(0), (steps, change))
+        else:
+            change &= steps > self.schedule_honeymoon_steps
+        never = jnp.iinfo(jnp.int32).max
+        ends = jnp.sort(jnp.where(change, steps, never))
+        return jnp.concatenate([ends, jnp.array([never], dtype=jnp.int32)]).astype(jnp.int32)
+
+    def periodic_ends(self, key: PRNGKeyArray) -> jax.Array:
+        """Change steps under periodic_schedule: every schedule_period steps,
+        as the phases' ends, padded with a step never reached. The key is
+        not used: every episode changes at the same steps."""
+        never = jnp.iinfo(jnp.int32).max
+        changes = np.arange(self.schedule_period, self.max_steps, self.schedule_period)
+        return jnp.asarray(np.concatenate([changes, [never]]), dtype=jnp.int32)
+
+    def _changes_so_far(self, step: jax.Array, ends) -> jax.Array:
+        return jnp.sum(step >= ends).astype(jnp.int32)
+
+    def _no_schedule(self, ends) -> bool:
+        """A random-schedule state before its ends are drawn (the base reset
+        builds one observation first): it reads as one phase, no change."""
+        return ends is None or ends.shape[0] == 0
+
+    def get_layout_index(self, step: jax.Array, ends=None, sequence=None) -> jax.Array:
+        if self.is_pool:
+            if not self._pool_sequence_ready(ends, sequence):
+                return jnp.array(0, dtype=jnp.int32)
+            if self.cancel_layout_changes:
+                return sequence[0]
+            return sequence[self._changes_so_far(step, ends)]
+        if self.cancel_layout_changes:
+            return jnp.array(0, dtype=jnp.int32)
+        if self.drawn_schedule:
+            if self._no_schedule(ends):
+                return jnp.array(0, dtype=jnp.int32)
+            # The phases wrap round; random_schedule never passes its last.
+            return jnp.mod(self._changes_so_far(step, ends), self.schedule_phases)
         cycle_step = jnp.mod(step, self.cycle_steps)
         return jnp.sum(cycle_step >= self.phase_ends).astype(jnp.int32)
 
-    def get_steps_until_layout_change(self, step: jax.Array) -> jax.Array:
+    def get_steps_until_layout_change(self, step: jax.Array, ends=None) -> jax.Array:
         if self.layout_mode == "episode_random":
             return jnp.array(0, dtype=jnp.int32)
+        if self.drawn_schedule:
+            if self._no_schedule(ends):
+                return jnp.array(0, dtype=jnp.int32)
+            return ends[self._changes_so_far(step, ends)] - step
         cycle_step = jnp.mod(step, self.cycle_steps)
         layout_index = self.get_layout_index(step)
         return self.phase_ends[layout_index] - cycle_step
 
-    def get_transition_countdown(self, step: jax.Array) -> jax.Array:
-        steps_remaining = self.get_steps_until_layout_change(step)
-        warning_active = self.get_transition_warning_active(step)
+    def once_alert_active(self, step: jax.Array, ends=None) -> jax.Array:
+        """Under the "once" scope: the step where changes become possible --
+        the start's still stretch ending, and with schedule_still_after_change
+        also the end of the still stretch after each change."""
+        active = step == self.honeymoon_end
+        if self.schedule_still_after_change and not self._no_schedule(ends):
+            never = jnp.iinfo(jnp.int32).max
+            reopen = jnp.where(ends < never, ends + self.schedule_honeymoon_steps, -1)
+            active |= jnp.any(reopen == step)
+        return active
+
+    def window_alert_active(self, step: jax.Array, ends=None) -> jax.Array:
+        """Under the "window" scope: from the step changes become possible
+        until the next change -- the still stretch after the last change (or
+        after the start) is over."""
+        if self._no_schedule(ends) or not self.schedule_still_after_change:
+            return step >= self.honeymoon_end
+        last = jnp.max(jnp.where(ends <= step, ends, 0))
+        return step >= last + self.schedule_honeymoon_steps
+
+    def scope_alert_active(self, step: jax.Array, ends=None) -> jax.Array:
+        """Whether the alert of the "once" or "window" scope is on."""
+        if self.transition_alert_scope == "window":
+            return self.window_alert_active(step, ends)
+        return self.once_alert_active(step, ends)
+
+    def get_transition_countdown(self, step: jax.Array, ends=None) -> jax.Array:
+        if self.transition_alert_scope == "time":
+            return (step / float(self.max_steps)).astype(jnp.float32)
+        if self.transition_alert_scope in ("once", "window"):
+            return jnp.where(self.scope_alert_active(step, ends), 1.0, 0.0).astype(jnp.float32)
+        steps_remaining = self.get_steps_until_layout_change(step, ends)
+        warning_active = self.get_transition_warning_active(step, ends)
         countdown = steps_remaining.astype(jnp.float32) / float(
             self.transition_warning_steps
         )
         return jnp.where(warning_active, countdown, 0.0)
 
-    def get_transition_warning_active(self, step: jax.Array) -> jax.Array:
-        if self.layout_mode == "episode_random":
+    def get_transition_warning_active(self, step: jax.Array, ends=None) -> jax.Array:
+        if self.layout_mode == "episode_random" or self.transition_alert_scope == "time":
             return jnp.array(False)
-        steps_remaining = self.get_steps_until_layout_change(step)
+        if self.transition_alert_scope in ("once", "window"):
+            return self.scope_alert_active(step, ends)
+        steps_remaining = self.get_steps_until_layout_change(step, ends)
         return (steps_remaining > 0) & (
             steps_remaining <= self.transition_warning_steps
         )
 
-    def get_layout_change_mask(self, step: jax.Array) -> jax.Array:
+    def get_layout_change_mask(self, step: jax.Array, ends=None, sequence=None) -> jax.Array:
         if self.layout_mode == "episode_random":
             return jnp.zeros((self.height, self.width), dtype=jnp.bool_)
-        layout_index = self.get_layout_index(step)
-        next_layout_index = (layout_index + 1) % self.phase_static_objects.shape[0]
+        layout_index = self.get_layout_index(step, ends, sequence)
+        next_layout_index = self._next_layout_index(step, layout_index, ends, sequence)
         static_change_mask = (
             self.phase_static_objects[layout_index]
             != self.phase_static_objects[next_layout_index]
@@ -248,9 +564,9 @@ class OvercookedV3(OvercookedV3Base):
         )
         return static_change_mask | (recipe_changes & recipe_indicator_mask)
 
-    def get_observation_layout_change_mask(self, step: jax.Array) -> jax.Array:
-        return self.get_layout_change_mask(step) & self.get_transition_warning_active(
-            step
+    def get_observation_layout_change_mask(self, step: jax.Array, ends=None, sequence=None) -> jax.Array:
+        return self.get_layout_change_mask(step, ends, sequence) & self.get_transition_warning_active(
+            step, ends
         )
 
     def _set_transition_awareness(self, state: State) -> State:
@@ -262,16 +578,18 @@ class OvercookedV3(OvercookedV3Base):
                 layout_change_mask=self.get_layout_change_mask(state.step),
                 next_recipe=state.recipe,
             )
-        layout_index = self.get_layout_index(state.step)
-        next_layout_index = (layout_index + 1) % self.phase_recipes.shape[0]
+        ends = state.schedule_ends
+        sequence = state.phase_sequence
+        layout_index = self.get_layout_index(state.step, ends, sequence)
+        next_layout_index = self._next_layout_index(state.step, layout_index, ends, sequence)
         next_recipe = jnp.where(
             self.phase_has_recipe[next_layout_index],
             self.phase_recipes[next_layout_index],
             state.recipe,
         )
         return state.replace(
-            steps_until_layout_change=self.get_steps_until_layout_change(state.step),
-            layout_change_mask=self.get_layout_change_mask(state.step),
+            steps_until_layout_change=self.get_steps_until_layout_change(state.step, ends),
+            layout_change_mask=self.get_layout_change_mask(state.step, ends, sequence),
             next_recipe=next_recipe,
         )
 
@@ -299,10 +617,10 @@ class OvercookedV3(OvercookedV3Base):
         )
         return jnp.concatenate([obs.astype(jnp.float32), preview], axis=-1)
 
-    def _append_default_transition_features(self, obs, step):
+    def _append_default_transition_features(self, obs, step, ends=None, sequence=None):
         transition_layers = []
         if self.include_transition_countdown:
-            countdown = self.get_transition_countdown(step)
+            countdown = self.get_transition_countdown(step, ends)
             countdown_layer = jnp.full(
                 (*obs.shape[:-1], 1), countdown, dtype=jnp.float32
             )
@@ -310,7 +628,7 @@ class OvercookedV3(OvercookedV3Base):
                 self._select_transition_observers(countdown_layer)
             )
         if self.include_layout_change_mask:
-            change_mask = self.get_observation_layout_change_mask(step).astype(
+            change_mask = self.get_observation_layout_change_mask(step, ends, sequence).astype(
                 jnp.float32
             )
             change_mask = jnp.broadcast_to(
@@ -324,10 +642,10 @@ class OvercookedV3(OvercookedV3Base):
             return obs
         return jnp.concatenate([obs.astype(jnp.float32), *transition_layers], axis=-1)
 
-    def _append_featurized_transition_features(self, obs, step):
+    def _append_featurized_transition_features(self, obs, step, ends=None, sequence=None):
         transition_features = []
         if self.include_transition_countdown:
-            countdown = self.get_transition_countdown(step)
+            countdown = self.get_transition_countdown(step, ends)
             countdown_feature = jnp.full(
                 (*obs.shape[:-1], 1), countdown, dtype=jnp.float32
             )
@@ -335,7 +653,7 @@ class OvercookedV3(OvercookedV3Base):
                 self._select_transition_observers(countdown_feature)
             )
         if self.include_layout_change_mask:
-            change_mask = self.get_observation_layout_change_mask(step).astype(
+            change_mask = self.get_observation_layout_change_mask(step, ends, sequence).astype(
                 jnp.float32
             )
             transition_features.append(
@@ -358,12 +676,16 @@ class OvercookedV3(OvercookedV3Base):
 
     def get_obs_default(self, state: State):
         obs = super().get_obs_default(state)
-        obs = self._append_default_transition_features(obs, state.step)
+        obs = self._append_default_transition_features(
+            obs, state.step, state.schedule_ends, state.phase_sequence
+        )
         return self._append_default_next_recipe(obs, state)
 
     def get_obs_featurized(self, state: State):
         obs = super().get_obs_featurized(state)
-        obs = self._append_featurized_transition_features(obs, state.step)
+        obs = self._append_featurized_transition_features(
+            obs, state.step, state.schedule_ends, state.phase_sequence
+        )
         return self._append_featurized_next_recipe(obs, state)
 
     def reset(self, key: PRNGKeyArray):
@@ -385,6 +707,35 @@ class OvercookedV3(OvercookedV3Base):
                 state = self._randomize_state(state, randomize_key)
             elif self.random_agent_positions:
                 state = self._randomize_agent_positions(state, randomize_key)
+        elif self.is_pool:
+            # A pool draws its map and the change at every departure from A
+            # from a key of its own; the schedule as for one map.
+            reset_key, schedule_key, pool_key, randomize_key = jax.random.split(key, 4)
+            _, state = super().reset(reset_key)
+            sample = {
+                "bernoulli_schedule": self.sample_bernoulli_ends,
+                "periodic_schedule": self.periodic_ends,
+            }[self.layout_mode]
+            ends = sample(schedule_key)
+            sequence = self.sample_pool_sequence(pool_key, ends.shape[0] + 1)
+            layout_index = sequence[0]
+            state = self._install_phase_kitchen(state, layout_index)
+            state = state.replace(schedule_ends=ends, phase_sequence=sequence)
+            # The base reset randomised the first map's kitchen; redo it.
+            if self.random_reset:
+                state = self._randomize_state(state, randomize_key)
+            elif self.random_agent_positions:
+                state = self._randomize_agent_positions(state, randomize_key)
+        elif self.drawn_schedule:
+            reset_key, schedule_key = jax.random.split(key)
+            layout_index = jnp.array(0, dtype=jnp.int32)
+            _, state = super().reset(reset_key)
+            sample = {
+                "random_schedule": self.sample_schedule_ends,
+                "bernoulli_schedule": self.sample_bernoulli_ends,
+                "periodic_schedule": self.periodic_ends,
+            }[self.layout_mode]
+            state = state.replace(schedule_ends=sample(schedule_key))
         else:
             layout_index = jnp.array(0, dtype=jnp.int32)
             _, state = super().reset(key)
@@ -406,7 +757,9 @@ class OvercookedV3(OvercookedV3Base):
         current_empty = state.grid[:, :, 0] == StaticObject.EMPTY
         if self.layout_mode == "episode_random":
             return current_empty
-        next_layout_index = self.get_layout_index(state.step + 1)
+        next_layout_index = self.get_layout_index(
+            state.step + 1, state.schedule_ends, state.phase_sequence
+        )
         layout_will_change = next_layout_index != state.layout_index
         next_empty = self.phase_static_objects[next_layout_index] == StaticObject.EMPTY
         return current_empty & jnp.where(layout_will_change, next_empty, True)
@@ -430,7 +783,9 @@ class OvercookedV3(OvercookedV3Base):
             layout_index = state.layout_index
             layout_changed = jnp.array(False)
         else:
-            layout_index = self.get_layout_index(state.step)
+            layout_index = self.get_layout_index(
+                state.step, state.schedule_ends, state.phase_sequence
+            )
             layout_changed = layout_index != state.layout_index
             state = lax.cond(
                 layout_changed,
@@ -445,7 +800,7 @@ class OvercookedV3(OvercookedV3Base):
         state = self._set_transition_awareness(state)
         obs = self.get_obs(state)
         steps_until_layout_change = state.steps_until_layout_change
-        transition_countdown = self.get_transition_countdown(state.step)
+        transition_countdown = self.get_transition_countdown(state.step, state.schedule_ends)
         static_objects = state.grid[:, :, 0]
         layout_change_tile_count = jnp.sum(state.layout_change_mask)
         wall_tile_count = jnp.sum(static_objects == StaticObject.WALL)
@@ -504,6 +859,15 @@ class OvercookedV3(OvercookedV3Base):
                 (self.num_agents,), right_ingredient_pile_count
             ),
         }
+        if self.is_pool:
+            # Which map this episode plays and which change, if any, the
+            # kitchen is in (an index into pool_transform_vocab; -1 in A).
+            infos["pool_map_index"] = jnp.full(
+                (self.num_agents,), self.pool_phase_map[layout_index]
+            )
+            infos["pool_transform_index"] = jnp.full(
+                (self.num_agents,), self.pool_phase_transform[layout_index]
+            )
         return (
             lax.stop_gradient(obs),
             lax.stop_gradient(state),

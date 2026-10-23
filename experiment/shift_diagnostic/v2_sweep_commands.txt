@@ -1,0 +1,94 @@
+# V2 shift diagnostic: 60 sweeps, one file each.
+# Run from the repo root. Each line prints a sweep id; keep them in order.
+
+cd /home/cilab/Projects/Py/overcooked-replan
+
+# --- grounded_coord_ring, block ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/grounded_coord_ring_block_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/grounded_coord_ring_block_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/grounded_coord_ring_block_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/grounded_coord_ring_block_cdoff_eval.yaml
+
+# --- grounded_coord_ring, swap ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/grounded_coord_ring_swap_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/grounded_coord_ring_swap_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/grounded_coord_ring_swap_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/grounded_coord_ring_swap_cdoff_eval.yaml
+
+# --- grounded_coord_ring, remove ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/grounded_coord_ring_remove_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/grounded_coord_ring_remove_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/grounded_coord_ring_remove_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/grounded_coord_ring_remove_cdoff_eval.yaml
+
+# --- test_time_simple, block ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_simple_block_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_simple_block_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_simple_block_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_simple_block_cdoff_eval.yaml
+
+# --- test_time_simple, swap ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_simple_swap_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_simple_swap_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_simple_swap_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_simple_swap_cdoff_eval.yaml
+
+# --- test_time_simple, remove ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_simple_remove_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_simple_remove_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_simple_remove_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_simple_remove_cdoff_eval.yaml
+
+# --- test_time_wide, block ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_wide_block_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_wide_block_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_wide_block_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_wide_block_cdoff_eval.yaml
+
+# --- test_time_wide, swap ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_wide_swap_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_wide_swap_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_wide_swap_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_wide_swap_cdoff_eval.yaml
+
+# --- test_time_wide, remove ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_wide_remove_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_wide_remove_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_wide_remove_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/test_time_wide_remove_cdoff_eval.yaml
+
+# --- demo_cook_simple, block ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_simple_block_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_simple_block_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_simple_block_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_simple_block_cdoff_eval.yaml
+
+# --- demo_cook_simple, swap ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_simple_swap_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_simple_swap_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_simple_swap_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_simple_swap_cdoff_eval.yaml
+
+# --- demo_cook_simple, remove ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_simple_remove_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_simple_remove_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_simple_remove_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_simple_remove_cdoff_eval.yaml
+
+# --- demo_cook_wide, block ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_wide_block_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_wide_block_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_wide_block_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_wide_block_cdoff_eval.yaml
+
+# --- demo_cook_wide, swap ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_wide_swap_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_wide_swap_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_wide_swap_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_wide_swap_cdoff_eval.yaml
+
+# --- demo_cook_wide, remove ---
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_wide_remove_cdon_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdon-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_wide_remove_cdon_eval.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_train --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_wide_remove_cdoff_train.yaml
+wandb sweep --project overcooked-v2map-ippo-cdoff-rnn-0918_eval --entity cilab-overcooked experiment/shift_diagnostic/per_cell_v2/demo_cook_wide_remove_cdoff_eval.yaml
