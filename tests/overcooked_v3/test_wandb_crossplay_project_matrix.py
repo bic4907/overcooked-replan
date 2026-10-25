@@ -452,3 +452,34 @@ def test_matrix_views_hide_redundant_model_or_algorithm_panels():
         "models",
         "algorithms",
     )
+
+
+def test_source_config_keeps_one_fold_of_runs_sharing_layout_and_seed():
+    from baselines.IPPO.eval_wandb_crossplay_matrix_overcooked_v3 import parse_source_config
+
+    folds = []
+    for k, fold in enumerate(("T2+T3+T4+T5", "T1+T3+T4+T5")):
+        run = fake_run(f"fold{k}", algorithm="IPPO", layout="loto_split_0",
+                       created_at=f"2026-0{k + 1}-01T00:00:00Z")
+        run.config["ENV_KWARGS"]["pool_transforms"] = fold
+        folds.append(run)
+    baseline = fake_run("base", algorithm="IPPO", layout="loto_split_0",
+                        created_at="2026-03-01T00:00:00Z")
+    baseline.config["ENV_KWARGS"]["cancel_layout_changes"] = True
+    runs = folds + [baseline]
+    selectors = parse_source_config(["ENV_KWARGS.pool_transforms=T2+T3+T4+T5"])
+    assert selectors == {"ENV_KWARGS.pool_transforms": "T2+T3+T4+T5"}
+    assert build_run_filters(["loto_split_0"], config_filters=selectors)[
+        "config.ENV_KWARGS.pool_transforms"
+    ] == "T2+T3+T4+T5"
+    picked = discover_run_candidates(runs, ["IPPO"], ["loto_split_0"], config_filters=selectors)
+    assert [c.run.id for c in picked] == ["fold0"]
+    picked = discover_run_candidates(
+        runs, ["IPPO"], ["loto_split_0"],
+        config_filters=parse_source_config(["ENV_KWARGS.cancel_layout_changes=true"]),
+    )
+    assert [c.run.id for c in picked] == ["base"]
+    # without a selector the newest run per seed wins, as before
+    assert [c.run.id for c in discover_run_candidates(runs, ["IPPO"], ["loto_split_0"])] == ["base"]
+    with pytest.raises(ValueError):
+        parse_source_config(["ENV_KWARGS.pool_transforms"])

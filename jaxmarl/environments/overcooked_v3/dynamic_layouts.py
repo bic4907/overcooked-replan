@@ -412,3 +412,6 @@ random_shift_layouts.register_diagnostic_layouts()
 from jaxmarl.environments.overcooked_v3 import layout_pools  # noqa: E402
 
 layout_pools.register_layout_pools()
+
+# The leave-one-transform-out pools of 10-23 (layout_pools), after those.
+layout_pools.register_loto_pools()

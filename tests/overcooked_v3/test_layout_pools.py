@@ -94,3 +94,59 @@ def test_pool_restrictions_and_rejections():
             _make("partition_pool", **bad)
     with pytest.raises(ValueError):
         _make("split_0", pool_maps="split_0")
+
+
+# Leave one transform out (10-23): one map, five changes, folds by pool_transforms.
+LOTO = ("loto_split_0", "loto_outage_0", "loto_distance_1")
+
+
+@pytest.mark.parametrize("pool", LOTO)
+def test_loto_pool_keeps_its_map_grid_and_has_five_distinct_changes(pool):
+    from jaxmarl.environments.overcooked_v3.layout_pools import LOTO_POOLS
+
+    layout = dynamic_layouts[pool]
+    source = dynamic_layouts[LOTO_POOLS[pool]]
+    assert layout.map_transform_names == (("T1", "T2", "T3", "T4", "T5"),)
+    np.testing.assert_array_equal(
+        layout.phases[0].layout.static_objects, source.phases[0].layout.static_objects
+    )
+    np.testing.assert_array_equal(  # T1 is the map's own phase B
+        layout.phases[1].layout.static_objects, source.phases[1].layout.static_objects
+    )
+    kitchens = {np.asarray(p.layout.static_objects).tobytes() for p in layout.phases}
+    assert len(kitchens) == 6
+    env = _make(pool)
+    assert env.observation_space("agent_0").shape == _make(LOTO_POOLS[pool]).observation_space("agent_0").shape
+    assert env.observation_space("agent_0").shape[-1] == 31
+
+
+@pytest.mark.parametrize("held_out", ["T1", "T2", "T3", "T4", "T5"])
+def test_loto_fold_trains_on_four_changes_and_scores_on_the_fifth(held_out):
+    seen = [t for t in ("T1", "T2", "T3", "T4", "T5") if t != held_out]
+    keys = jax.random.split(jax.random.PRNGKey(7), 1000)
+    fold = _make("loto_outage_0", pool_transforms="+".join(seen))
+    _, states = jax.vmap(fold.reset)(keys)
+    sequences = np.asarray(states.phase_sequence)
+    changes = np.asarray(fold.pool_phase_transform)[sequences[:, 1:9:2]].ravel()
+    counts = np.bincount(changes, minlength=5)
+    vocab = list(fold.pool_transform_vocab)
+    assert counts[vocab.index(held_out)] == 0
+    assert all(abs(counts[vocab.index(t)] / changes.size - 0.25) < 0.03 for t in seen)
+    assert (sequences[:, 0:9:2] == 0).all()
+    test = _make("loto_outage_0", pool_transforms=held_out)
+    _, states = jax.vmap(test.reset)(keys[:50])
+    tested = np.asarray(test.pool_phase_transform)[np.asarray(states.phase_sequence)[:, 1::2]]
+    assert set(tested.ravel()) == {vocab.index(held_out)}
+
+
+def test_loto_baseline_stays_in_a_with_the_alerts_on():
+    env = _make("loto_split_0", cancel_layout_changes=True)
+    obs, state = env.reset(jax.random.PRNGKey(0))
+    step = jax.jit(env.step_env)
+    kitchens, alerts = set(), 0
+    for t in range(200):
+        obs, state, *_ = step(jax.random.PRNGKey(t), state, {a: jnp.int32(4) for a in env.agents})
+        kitchens.add(int(state.layout_index))
+        alerts += int(float(obs["agent_0"][0, 0, -2]) > 0)
+    assert kitchens == {0}
+    assert alerts == 40

@@ -260,8 +260,40 @@ def parse_args(argv=None):
             "schedule_honeymoon_steps=75,schedule_change_prob=0.04."
         ),
     )
+    parser.add_argument(
+        "--source-config",
+        nargs="+",
+        metavar="KEY=VALUE",
+        help=(
+            "Keep only training runs whose config has these values (dotted keys, "
+            "values read as YAML scalars), e.g. ENV_KWARGS.pool_transforms=T2+T3+T4+T5 "
+            "to pick one fold of runs that share a project, layout and seed."
+        ),
+    )
     add_adaptation_metric_args(parser)
     return parser.parse_args(argv)
+
+
+def parse_source_config(items):
+    """``["A.b=1", "c=x"]`` -> {"A.b": 1, "c": "x"}; values are read as YAML scalars."""
+    import yaml
+
+    selectors = {}
+    for item in items or ():
+        key, separator, raw = str(item).partition("=")
+        if not separator or not key.strip():
+            raise ValueError(f"--source-config item is not KEY=VALUE: {item!r}")
+        selectors[key.strip()] = yaml.safe_load(raw.strip())
+    return selectors
+
+
+def _config_value(config, dotted_key):
+    value = config
+    for part in dotted_key.split("."):
+        if not isinstance(value, dict) or part not in value:
+            return None
+        value = value[part]
+    return value
 
 
 def parse_env_override(value):
@@ -349,6 +381,7 @@ def discover_run_candidates(
     seeds=None,
     latest_per_seed=True,
     transition_observer=None,
+    config_filters=None,
 ):
     """Filter W&B runs locally and retain checkpoint-bearing candidates."""
     layouts = set(layouts)
@@ -366,6 +399,10 @@ def discover_run_candidates(
             layout not in layouts
             or (seeds is not None and seed not in seeds)
             or (transition_observer is not None and observer != transition_observer)
+            or any(
+                _config_value(config, key) != value
+                for key, value in (config_filters or {}).items()
+            )
         ):
             continue
         try:
@@ -775,10 +812,13 @@ def _validate_args(args):
 
 
 def build_run_filters(
-    layouts, seeds=None, run_state="finished", transition_observer=None
+    layouts, seeds=None, run_state="finished", transition_observer=None,
+    config_filters=None,
 ):
     """Push stable layout/seed/state selectors into the W&B API query."""
     filters = {"config.ENV_KWARGS.layout": {"$in": list(layouts)}}
+    for key, value in (config_filters or {}).items():
+        filters[f"config.{key}"] = value
     if seeds is not None:
         filters["config.SEED"] = {"$in": list(seeds)}
     if transition_observer is not None:
@@ -1037,11 +1077,13 @@ def main():
 
     api = wandb.Api()
     source_layout = args.source_layout or args.layout
+    source_config = parse_source_config(getattr(args, "source_config", None))
     filters = build_run_filters(
         [source_layout],
         args.seeds,
         args.run_state,
         args.transition_observer,
+        config_filters=source_config,
     )
     LOGGER.info("Scanning W&B project %s/%s", source_entity, source_project)
     runs = api.runs(f"{source_entity}/{source_project}", filters=filters)
@@ -1053,6 +1095,7 @@ def main():
         seeds=args.seeds,
         latest_per_seed=args.latest_per_seed,
         transition_observer=args.transition_observer,
+        config_filters=source_config,
     )
     LOGGER.info("Selected %d checkpoint artifact(s)", len(candidates))
     if not candidates:
@@ -1098,6 +1141,8 @@ def main():
             # The ENV_KWARGS rewritten for both runs (e.g. a layout pool's
             # pool_maps), so runs that differ only in it can be told apart.
             "env_override": args.env_override,
+            # Training-run selectors (--source-config), e.g. one LOTO fold.
+            "source_config": source_config or None,
             "save_adaptation_traces": args.save_adaptation_traces,
             "gpus": args.gpus,
             "workers_per_gpu": args.workers_per_gpu,

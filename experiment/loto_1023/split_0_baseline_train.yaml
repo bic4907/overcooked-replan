@@ -1,0 +1,47 @@
+# Leave one transform out (10-23, user): Partition-0 = split_0 with five changes of its family,
+# T1 doorway closes; T2 cut in the onion/pot bay; T3 cut in the plate/window bay; T4 one hand-over slot (doorway counter, the dividing counters beside it become blockers); T5 cut across the onion/pot bay between its two pots.
+# Kitchens: jaxmarl/environments/overcooked_v3/layout_pools.py (LOTO_TRANSFORMS), pool loto_split_0,
+# scenario conf/scenario/loto_split_0.yaml; pictures outputs/loto_1023/split_0_all.png.
+# A change exactly every 75 steps (periodic_schedule, A -> T -> A -> T' ..., each T drawn from the
+# allowed ones), alert on for the 20 steps before every change (transition_alert_scope every,
+# transition_warning_steps 20), change mask shown, 600-step episodes. Alert arm only, seeds 0-5.
+# No-change baseline: the same pool and observation (31 channels), alerts and change mask on as in the
+# folds (each alert announces a change drawn from T1..T5), but cancel_layout_changes keeps the kitchen
+# in A all episode. SEED 0-5 = 6 runs, same project as the folds (told apart by
+# ENV_KWARGS.cancel_layout_changes / pool_transforms). Not committed.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: loto-split_0-baseline-no-change-rnn-1023
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: loto_split_0
+  ENV_KWARGS.cancel_layout_changes:
+    value: true
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 40000000
+  REW_SHAPING_HORIZON:
+    value: 20000000
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-loto-split_0-alert-every20-rnn-1023_train
+  WANDB_GROUP:
+    value: loto_split_0_baseline
+  LAYOUT_REVISION:
+    value: loto-split_0-A-only-1023
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ${args_no_hyphens}

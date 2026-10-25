@@ -1,0 +1,46 @@
+# Makeup (10-25 13:1x): split_0, split_1, outage_0 seed(s) [8] crashed/failed and the grid sweep finished without them.
+# 10-seed top-up (10-21, user): every experiment goes to 10 seeds per cell. Time-only arm, p = 4%: seeds 6-9 x 7 kitchens = 28 runs, same project as seeds 0-5.
+# Not committed; sweep IDs in SWEEPS.txt.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: bernoulli-hm50each-p04-time-only-rnn-1020-seeds6to9-makeup
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - split_0
+      - split_1
+      - outage_0
+  SEED:
+    values: [8]
+  ARCHITECTURE:
+    value: rnn
+  ENV_KWARGS.layout_mode:
+    value: bernoulli_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-bernoulli-hm50each-p04-ippo-time-only-rnn-1020_train
+  WANDB_GROUP:
+    value: bernoulli_schedule
+  LAYOUT_REVISION:
+    value: bernoulli-hm50each-p04-time-only-1020
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.transition_alert_scope=time
+  - ++ENV_KWARGS.schedule_honeymoon_steps=75
+  - ++ENV_KWARGS.schedule_change_prob=0.04
+  - ++ENV_KWARGS.schedule_still_after_change=true
+  - ${args_no_hyphens}

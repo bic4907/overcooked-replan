@@ -233,13 +233,8 @@ def family_num_ingredients(family, layouts):
     return max(counts)
 
 
-def transform_phase(family, map_name, change, layouts, phase_class):
-    """One kitchen of a pool: phase A (change None) or a named change."""
-    phases = layouts[map_name].phases
-    if change is None:
-        spec = ("phase", 0)
-    else:
-        spec = TRANSFORMS[family][map_name][change]
+def _apply_spec(spec, phases):
+    """A change spec on a source layout's phases: (static objects, starts, recipe)."""
     if spec[0] == "phase":
         source = phases[spec[1]]
         static_objects = np.array(source.layout.static_objects)
@@ -254,6 +249,17 @@ def transform_phase(family, map_name, change, layouts, phase_class):
         recipe = source.recipe
     else:
         raise ValueError(f"Unknown change spec {spec!r}")
+    return static_objects, agent_positions, recipe
+
+
+def transform_phase(family, map_name, change, layouts, phase_class):
+    """One kitchen of a pool: phase A (change None) or a named change."""
+    phases = layouts[map_name].phases
+    if change is None:
+        spec = ("phase", 0)
+    else:
+        spec = TRANSFORMS[family][map_name][change]
+    static_objects, agent_positions, recipe = _apply_spec(spec, phases)
     if family == "inversion" and recipe is None:
         recipe = _THREE_ONIONS
     where = f"{map_name} {change or 'A'}"
@@ -309,10 +315,142 @@ def register_layout_pools():
     return tuple(LAYOUT_POOLS)
 
 
+# Leave one transform out (10-23, user): one map per family and five changes
+# T1..T5 of that family on it. A fold trains on four of them (``pool_transforms``,
+# e.g. "T2+T3+T4+T5") and is scored on the fifth, held out, and on the four it
+# saw (``pool_transforms`` "T1"). T1-T3 are the family pools' changes of that
+# map; T4 changes the form of the family's change and T5 where it happens. A
+# LOTO pool keeps its map's own grid, ingredients and recipes (no family padding),
+# so its observation is the map's own (31 channels for these onion-only maps).
+LOTO_TRANSFORMS = {
+    # Partition-0. T1 closes the doorway (three hand-over counters), T2 cuts
+    # into the onion/pot bay, T3 into the plate/window bay. T4: the doorway
+    # closes into the one hand-over counter, the two counters beside it on the
+    # dividing line turn into blockers that hold nothing. T5: the cut runs
+    # across the onion/pot bay between its two pots: the onions and the upper
+    # pot on one side, the lower pot, plates and windows on the other.
+    "split_0": (
+        "partition",
+        {
+            "T1": TRANSFORMS["partition"]["split_0"]["T1"],
+            "T2": TRANSFORMS["partition"]["split_0"]["T2"],
+            "T3": TRANSFORMS["partition"]["split_0"]["T3"],
+            "T4": ("edit", ((3, 2, "N"), (3, 3, "W"), (3, 4, "N"))),
+            "T5": ("edit", _cells("W", (1, 2), (2, 2))),
+        },
+    ),
+    # Blackout-0. T1 the plate pile, T2 the serving window, T3 both onion
+    # piles. T4: a pot, the one on the onions' side (a kind no other change
+    # touches). T5: the plate pile and the window at once (T1 and T2 together).
+    "outage_0": (
+        "blackout",
+        {
+            "T1": TRANSFORMS["blackout"]["outage_0"]["T1"],
+            "T2": TRANSFORMS["blackout"]["outage_0"]["T2"],
+            "T3": TRANSFORMS["blackout"]["outage_0"]["T3"],
+            "T4": ("edit", _cells("W", (6, 4))),
+            "T5": ("edit", _cells("W", (1, 2), (4, 4))),
+        },
+    ),
+    # Inversion-1. A: the left cook's window and the right cook's onions are
+    # the near ones. T1 swaps all four on the top row, T2/T3 swap the near pair
+    # and send the far ones to the lower side walls / the top wall's corners.
+    # T4: only the near pair swaps, the far ones stay, so the left half holds
+    # both onion piles and the right both windows (the flip with fixed roles).
+    # T5: the near pair swaps and the far ones move half way in, onto the top
+    # wall above the third cell of each half.
+    "distance_1": (
+        "inversion",
+        {
+            "T1": TRANSFORMS["inversion"]["distance_1"]["T1"],
+            "T2": TRANSFORMS["inversion"]["distance_1"]["T2"],
+            "T3": TRANSFORMS["inversion"]["distance_1"]["T3"],
+            "T4": ("edit", ((5, 1, "0"), (7, 1, "X"))),
+            "T5": ("edit", (
+                (0, 1, "W"), (5, 1, "0"), (7, 1, "X"), (12, 1, "W"),
+                (3, 0, "X"), (9, 0, "0"),
+            )),
+        },
+    ),
+}
+LOTO_CHANGES = ("T1", "T2", "T3", "T4", "T5")
+LOTO_POOLS = {f"loto_{map_name}": map_name for map_name in LOTO_TRANSFORMS}
+
+
+def loto_phase(map_name, change, layouts, phase_class):
+    """One kitchen of a LOTO pool on the map's own grid: A (None) or Tk."""
+    phases = layouts[map_name].phases
+    spec = ("phase", 0) if change is None else LOTO_TRANSFORMS[map_name][1][change]
+    static_objects, agent_positions, recipe = _apply_spec(spec, phases)
+    source = phases[0].layout
+    layout = Layout(
+        agent_positions=list(agent_positions),
+        static_objects=static_objects,
+        num_ingredients=max(phase.layout.num_ingredients for phase in phases),
+        possible_recipes=[list(r) for r in source.possible_recipes],
+    )
+    return phase_class(
+        layout=layout,
+        agent_positions=agent_positions,
+        steps=75,
+        name=f"{map_name}:{change or 'A'}",
+        recipe=recipe,
+    )
+
+
+def build_loto_pool(name, layouts):
+    from jaxmarl.environments.overcooked_v3.dynamic_layouts import (
+        DynamicLayoutPhase,
+        DynamicLayoutPool,
+    )
+
+    map_name = LOTO_POOLS[name]
+    family, changes = LOTO_TRANSFORMS[map_name]
+    if tuple(changes) != LOTO_CHANGES:
+        raise ValueError(f"{name}: changes {tuple(changes)} are not {LOTO_CHANGES}")
+    kitchen_a = loto_phase(map_name, None, layouts, DynamicLayoutPhase)
+    phases = [kitchen_a]
+    for change in changes:
+        phase = loto_phase(map_name, change, layouts, DynamicLayoutPhase)
+        if np.array_equal(phase.layout.static_objects, kitchen_a.layout.static_objects) and (
+            phase.recipe == kitchen_a.recipe
+        ):
+            raise ValueError(f"{name}: {change} does not change the kitchen")
+        for other in phases[1:]:
+            if np.array_equal(phase.layout.static_objects, other.layout.static_objects) and (
+                phase.recipe == other.recipe
+            ):
+                raise ValueError(f"{name}: {change} repeats {other.name}")
+        phases.append(phase)
+    return DynamicLayoutPool(
+        phases=tuple(phases),
+        map_names=(map_name,),
+        map_transform_names=(tuple(changes),),
+        family=family,
+    )
+
+
+def register_loto_pools():
+    """Add the LOTO pools to ``dynamic_layouts`` after the names already there."""
+    from jaxmarl.environments.overcooked_v3.dynamic_layouts import dynamic_layouts
+
+    for name in LOTO_POOLS:
+        if name in dynamic_layouts:
+            raise ValueError(f"Layout pool {name!r} would replace an existing layout")
+        dynamic_layouts[name] = build_loto_pool(name, dynamic_layouts)
+    return tuple(LOTO_POOLS)
+
+
 __all__ = [
     "FAMILY_RECIPES",
     "FAMILY_SHAPES",
     "LAYOUT_POOLS",
+    "LOTO_CHANGES",
+    "LOTO_POOLS",
+    "LOTO_TRANSFORMS",
+    "build_loto_pool",
+    "loto_phase",
+    "register_loto_pools",
     "SEEN_MAPS",
     "SEEN_TRANSFORMS",
     "TRANSFORMS",
