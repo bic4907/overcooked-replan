@@ -39,9 +39,13 @@ class Task:
 
 
 class Node:
-    __slots__ = ("pots", "counters", "cooks", "score", "first", "reward", "plan")
+    __slots__ = ("pots", "counters", "cooks", "score", "first", "reward", "plan", "sig", "pv")
 
     def __init__(self, pots, counters, cooks, score, first, reward, plan):
+        # sig / pv (11-03, speed): the signature and the potential, cached once the node is no
+        # longer changed (apply clears them; plan sets pv from apply's return)
+        self.sig = None
+        self.pv = None
         self.pots = pots  # cell -> [contents, ready_at or None, free_from, last_add, idle_since, idle_acc]
         self.counters = counters  # cell -> [item (0 = empty), from_step]
         self.cooks = cooks  # [[pose, held, free_at, arrived_at], ...]
@@ -62,9 +66,12 @@ class Node:
         )
 
     def signature(self):
-        return (tuple(tuple(c) for c in self.cooks),
-                tuple(sorted((c, v[0], v[1]) for c, v in self.pots.items())),
-                tuple(sorted((c, v[0]) for c, v in self.counters.items() if v[0])))
+        s = self.sig
+        if s is None:
+            s = self.sig = (tuple(tuple(c) for c in self.cooks),
+                            tuple(sorted((c, v[0], v[1]) for c, v in self.pots.items())),
+                            tuple(sorted((c, v[0]) for c, v in self.counters.items() if v[0])))
+        return s
 
 
 DEFAULTS = dict(
@@ -102,6 +109,18 @@ DEFAULTS = dict(
     plate_lead=-1,  # fetch a plate only if it reaches a pot at most this long before its soup (-1: always)
     compat=0.0,  # discount on a part-filled pot the next recipe cannot finish, when a change may come
     relay_turns=0,  # no plate onto a hand-over counter while the other cook holds a plate or a dish
+    relay_pick=0,  # take an item off a counter also when this cook can only pass it on (palette, 10-28)
+    relay_ing=0,  # no ingredient onto a hand-over while the other cook holds a plate or dish (1), or also while
+    # no pot can take it now (2): the hand-over stays free for what has to come back (11-03, distance_2)
+    relay_order=0,  # no plate onto (or dropped on) a hand-over counter while no soup is cooking or done (11-03)
+    w_churn_ing=0.0,  # cost of moving an ingredient on or off a plain counter (0: free, as before)
+    w_stock_ing=1.0,  # an ingredient laid in for a phase without its pile (controller option ing_stock)
+    drop_to_pot=0,  # an ingredient or plate with nowhere to go is put down on the way to the pot, nearest it (palette)
+    w_near=0.0,  # extra for an ingredient out of the piles, the nearer its pot the more (palette)
+    near_range=10,  # ... falling to 0 at this many moves from the pot
+    dish_near=0,  # a dish may wait on a counter by the pots while the next batch goes in (palette, reload)
+    free_relays=0,  # in a kitchen of one room, nothing is left on the counters that are the other kitchen's hand-overs
+    unjam=0,  # take an item nobody can use off a hand-over when the other cook has something to pass (palette)
     stock_plates=4,  # how many
     stock_cells=6,  # on how many of the counters nearest the pots
 )
@@ -119,17 +138,40 @@ class Planner:
             if k in self.w:
                 self.w[k] = v
         self._disc = [gamma ** k for k in range(4000)]
+        self._pcache = {}
+        self._ucache = {}
+        self._near_on = bool(self.w["w_near"])
         self.now = 0
         # trap risk (controller option trap_cost): None, or the hazard model of the coming split
         # and where each cook belongs then; set by the controller before each plan
         self.trap = None
+        # ingredient stock (controller option ing_stock): kind -> how many to have out of the
+        # piles beyond what the pots need, for a coming phase without that pile; set by the
+        # controller before each plan
+        self.extra_ings = {}
+        self.dish_cells = ()  # set per plan (set_context)
+        self.relay_free = frozenset()
+        self.avoid_cells = frozenset()  # stations left to the partner (GREEDY option infer)
+        # set by the controller (option defer_deliver, 11-03): dishes are kept, not delivered, in the last steps
+        # before a kitchen that has a window but cannot make new dishes
+        self.no_deliver = False
 
     # -- the potential ---------------------------------------------------
 
     def potential(self, node, recipe):
         if self.time_value:
             return self.tvalue(node, recipe)
-        return self._potential(node, recipe)
+        # memoized (11-03, speed) on everything _potential reads, in the order it reads it, so a hit
+        # returns the very float a fresh evaluation would; cleared by set_context
+        cooks = node.cooks
+        key = (recipe, cooks[0][1], cooks[1][1],
+               (cooks[0][0], cooks[1][0]) if self._near_on else None,
+               tuple([(v[0], v[1] is None) for v in node.pots.values()]),
+               tuple([(c, v[0]) for c, v in node.counters.items() if v[0]]))
+        out = self._pcache.get(key)
+        if out is None:
+            out = self._pcache[key] = self._potential(node, recipe)
+        return out
 
     def tvalue(self, node, recipe):
         """Value of the kitchen as soups to come, each worth 20 discounted by
@@ -367,15 +409,29 @@ class Planner:
             need[1] += want[1] - have[1]
             need[2] += want[2] - have[2]
         plates = 0
+        stock_left = dict(self.extra_ings) if self.extra_ings else {}
         items = [(ck[1], False) for ck in node.cooks]
         handoff = self.handoff_set
         park = self.park_set
+        # option w_near: an ingredient the pots need is worth more the nearer it is to a pot
+        # (in a hand: from where the cook stands; on a counter: from where it is picked up),
+        # so laying the next batch in by the pot shows as progress, and taking it off that
+        # counter again does not look like a loss
+        near = None
+        if w["w_near"]:
+            wn, rng = w["w_near"], float(w["near_range"])
+            cost_to = self.ph.cost_to
+            pots = list(node.pots)
+            near = [wn * max(0.0, 1.0 - min((cost_to[p][ck[0]] for p in pots), default=INF_T) / rng)
+                    for ck in node.cooks]
         for c, (it, _) in node.counters.items():
             if it:
                 items.append((it, c in handoff))
+                if near is not None:
+                    near.append(wn * max(0.0, 1.0 - self.near_dist.get(c, INF_T) / rng))
                 if park and it == dish and c in park:
                     v += w["w_park"]
-        for it, on_handoff in items:
+        for idx, (it, on_handoff) in enumerate(items):
             if it == 0:
                 continue
             if it == PLATE:
@@ -390,6 +446,12 @@ class Planner:
                     if c[k] and need[k] > 0:
                         need[k] -= 1
                         v += w["w_ing_held"] + (w["w_handoff"] if on_handoff else 0.0)
+                        if near is not None:
+                            v += near[idx]
+                        break
+                    if c[k] and stock_left.get(k, 0) > 0:
+                        stock_left[k] -= 1
+                        v += w["w_stock_ing"]
                         break
         v += w["w_plate"] * min(plates, nonempty)
         if w["w_handoff_plate"] or w["w_handoff_dish"]:
@@ -420,6 +482,8 @@ class Planner:
         o_cell, o_arr, o_free = other[0] // 4, other[3], other[2]
 
         def add(c, kind, item=0, earliest=0):
+            if c in self.avoid_cells:
+                return False
             best = None
             for sp in spots[c]:
                 d = Dp[sp]
@@ -461,6 +525,8 @@ class Planner:
                     nonempty += 1
                 for k in range(3):
                     need[k] += want[k] - have[k]
+            for k, n in self.extra_ings.items():
+                need[k] += n
             plates = 0
             for it in [ck[1] for ck in node.cooks] + [s[0] for s in node.counters.values()]:
                 if it == PLATE:
@@ -501,7 +567,13 @@ class Planner:
                     continue  # every soup on the way already has a plate in a hand
                 if c in self.door_set and not self.door_ok(i, it, take=True):
                     continue
-                if self.can_use(node, i, it, ph):
+                if self.can_use(node, i, it, ph) or (self.w["relay_pick"] and c not in self.handoff_set
+                                                     and self.can_relay(node, i, it, ph)):
+                    add(c, "pick_counter", it, earliest=avail)
+                elif self.w["unjam"] and c in self.handoff_set and node.cooks[1 - i][1] \
+                        and not self.can_use(node, 1 - i, it, ph):
+                    # option unjam: the hand-over is blocked by something neither side takes
+                    # while the other cook holds what has to cross it: clear it
                     add(c, "pick_counter", it, earliest=avail)
             return out
         useful = True
@@ -513,14 +585,15 @@ class Planner:
                     add(c, "soup", cont | PLATE | COOKED, earliest=ready)
         elif held & COOKED:
             if held == dish or (self.legacy and held == self.legacy_dish):
-                if ph.goals:
+                if ph.goals and not self.no_deliver:
                     best = min(ph.goals, key=lambda c: cost_to[c][pose])
                     add(best, "deliver", held)
             else:
                 useful = False
         else:
             have_held = counts(held)
-            useful = False
+            useful = any(have_held[k] for k in self.extra_ings if self.extra_ings[k] > 0)
+            pot_now = False  # relay_ing: some pot can take it now (not only as the next batch)
             for c, (cont, ready, free_from, *_) in node.pots.items():
                 if ready is not None or cont & COOKED:
                     if self.next_batch and have_held[0] <= want[0] and have_held[1] <= want[1] \
@@ -532,9 +605,11 @@ class Planner:
                     continue
                 if all(have[k] + have_held[k] <= want[k] for k in range(3)):
                     useful = True
+                    pot_now = True
                     add(c, "put_pot", held, earliest=free_from)
         if useful:
             o_pose = other[0]
+            soup_due = self.w["relay_order"] and any(v[1] is not None or v[0] & COOKED for v in node.pots.values())
             other_can = self.can_use(node, 1 - i, held, ph)
             # a plate or dish crosses to the other cook only if this cook has no use for it
             self_can = True
@@ -543,9 +618,16 @@ class Planner:
             for c in self.counter_cells:
                 if c in self.door_set and not ((held == PLATE or held & COOKED) and self.door_ok(i, held, take=False)):
                     continue  # door counters carry plates and dishes only, towards where they are used
+                if c in self.relay_free:
+                    continue  # free_relays: the coming kitchen's hand-over
                 if held == PLATE and self.w["relay_turns"] and c in self.handoff_set and (
                         other[1] == PLATE or other[1] & COOKED):
                     continue  # the other side holds a plate or a dish: keep the hand-over free for it
+                if self.w["relay_ing"] and c in self.handoff_set and is_ingredient(held) and (
+                        other[1] == PLATE or other[1] & COOKED or (self.w["relay_ing"] >= 2 and not pot_now)):
+                    continue  # relay_ing: the hand-over is kept for the plate or dish coming back
+                if held == PLATE and self.w["relay_order"] and c in self.handoff_set and not soup_due:
+                    continue  # relay_order: ingredients cross first; a plate only once a soup cooks
                 if c in self.park_set:
                     if not (held & COOKED):
                         continue
@@ -561,24 +643,51 @@ class Planner:
                     add(c, "put_counter", held)
                 elif slot[0] == 0:
                     add(c, "put_counter", held, earliest=slot[1])
+        if held & COOKED and self.dish_cells and useful:
+            # option dish_near: the dish may wait by the pots while the next batch goes in
+            done_cells = {tk.cell for tk in out if tk.kind == "put_counter"}
+            for c in self.dish_cells:
+                if c in done_cells:
+                    continue
+                slot = node.counters.get(c)
+                if slot is None:
+                    add(c, "put_counter", held)
+                elif slot[0] == 0:
+                    add(c, "put_counter", held, earliest=slot[1])
         if not useful or not out:
             # nothing to do with it (or nowhere to take it): put it down on the
             # nearest free counter this cook may use
             best, bd = None, 10**9
             avoid = self.w["drop_off_handoff"]
+            # option drop_to_pot: an ingredient (or a plate) kept for later is put down where
+            # it will be used -- the free counter on the way to the nearest pot it can reach,
+            # nearest that pot -- not next to the pile it came from
+            to_pot = bool(self.w["drop_to_pot"]) and (held == PLATE or is_ingredient(held))
             for c in ph.counters:
                 slot = node.counters.get(c)
                 if slot is not None and slot[0]:
                     continue
+                if c in self.relay_free:
+                    continue  # free_relays: the coming kitchen's hand-over
                 if c in self.door_set:
                     continue  # never left on a door counter: it is the relay's
                 if self.w["relay_turns"] and (held == PLATE or held & COOKED) and c in self.handoff_set:
                     continue  # nor a plate or dish dropped on a hand-over counter (it would block it)
+                if held == PLATE and self.w["relay_order"] and c in self.handoff_set and not any(
+                        v[1] is not None or v[0] & COOKED for v in node.pots.values()):
+                    continue  # relay_order: nor dropped there while no soup is on the way
                 d = cost_to[c][pose]
-                if avoid and c in self.kitchen.handoff:
-                    d += 1000  # a hand-over counter only if nothing else is free
-                if d < bd and (allowed is None or allowed(i, c, "drop", best_spot[c][pose], t0 + d % 1000, held)):
-                    best, bd = c, d
+                pen = 1000 if avoid and c in self.kitchen.handoff else 0
+                d += pen  # a hand-over counter only if nothing else is free
+                key = d
+                if to_pot and d - pen < 1000:
+                    d0 = d - pen
+                    sp = best_spot[c][pose]
+                    dp = min((cost_to[p][sp] for p in node.pots), default=INF_T)
+                    # on the way first, then nearest the pot (all below 10**9, where bd starts)
+                    key = (1000 * (d0 + dp) + dp if dp < 1000 else 10**8 + d0) + 10**4 * pen
+                if key < bd and (allowed is None or allowed(i, c, "drop", best_spot[c][pose], t0 + d % 1000, held)):
+                    best, bd = c, key
             if best is not None:
                 add(best, "drop", held)
         return out
@@ -615,8 +724,28 @@ class Planner:
                 return True
         return False
 
+    def can_relay(self, node, i, item, ph):
+        """Whether cook ``i`` can put ``item`` on a hand-over counter from which the other
+        cook has a next step for it (option ``relay_pick``: a plate left on the wrong side of
+        a split is otherwise stranded, and with it every plate the pair counts on)."""
+        cost_to = ph.cost_to
+        pose, o_pose = node.cooks[i][0], node.cooks[1 - i][0]
+        if not any(cost_to[c][pose] < 1000 and cost_to[c][o_pose] < 1000 for c in self.handoff_set):
+            return False
+        return self.can_use(node, 1 - i, item, ph)
+
     def can_use(self, node, j, item, ph):
         """Whether cook ``j`` (where it is, within what it is allowed) has a next step for ``item``."""
+        # memoized (11-03, speed) on all it reads: the allowed rule, the cook's pose and time, the
+        # item and the pots' contents / readiness; cleared by set_context
+        key = (self.allowed, ph, j, node.cooks[j][0], node.cooks[j][2], item,
+               tuple([(v[0], v[1] is None) for v in node.pots.values()]))
+        out = self._ucache.get(key)
+        if out is None:
+            out = self._ucache[key] = self._can_use(node, j, item, ph)
+        return out
+
+    def _can_use(self, node, j, item, ph):
         cost_to = ph.cost_to
         best_spot = ph.best_spot
         pose, t = node.cooks[j][0], node.cooks[j][2]
@@ -656,6 +785,7 @@ class Planner:
     # -- applying a task ---------------------------------------------------
 
     def apply(self, node, i, task, recipe, now, potential_before):
+        node.sig = node.pv = None  # the node changes
         ck = node.cooks[i]
         at = task.at
         kind = task.kind
@@ -701,6 +831,11 @@ class Planner:
         if kind in ("put_counter", "drop", "pick_counter") and not is_ingredient(task.item) \
                 and task.cell not in self.kitchen.handoff:
             node.score -= self.w["w_churn"]  # a hand-over between rooms is work, not a shuffle
+        elif kind in ("put_counter", "drop", "pick_counter") and self.w["w_churn_ing"] \
+                and task.cell not in self.kitchen.handoff:
+            # option w_churn_ing (palette): ingredient shuffles between plain counters tie at 0
+            # with the one productive plan and crowd it out of the beam
+            node.score -= self.w["w_churn_ing"]
         if self.trap is not None:
             node.score -= self.trap_loss(i, ck[0], ck[2], task.pose, at)
         if kind != "wait":
@@ -762,6 +897,9 @@ class Planner:
 
     def set_context(self, recipe, ph, extra_plates=0, legacy_dish=None, counter_cells=None, stock_cells=(),
                     next_recipe=None, compat_risk=0.0, park_cells=()):
+        self._pcache = {}
+        self._ucache = {}
+        self._near_on = bool(self.w["w_near"])
         self.next_batch = bool(self.w["next_batch"])
         self.next_want = counts(next_recipe) if next_recipe is not None and next_recipe != recipe else None
         self.compat_risk = compat_risk
@@ -783,6 +921,18 @@ class Planner:
         self.door_set = self.kitchen.door_set
         self.counter_cells = counter_cells
         self.handoff_set = set(c for c in counter_cells if c in self.kitchen.handoff)
+        # option free_relays: in a kitchen of one room, the counters that are hand-overs between
+        # the rooms of the other kitchen of the pair stay empty (an item left there can block
+        # the only way across once the kitchen changes)
+        self.relay_free = (frozenset(self.kitchen.handoff) if self.w["free_relays"] and ph.n_rooms < 2
+                           else frozenset())
+        self.dish_cells = ([c for c in ph.staging_by_radius[2][:4] if c not in self.door_set]
+                           if self.w["dish_near"] else ())
+        if self.w["w_near"] and getattr(self, "_near_ph", None) is not ph:
+            # moves from where a counter's item is picked up to the nearest pot
+            self.near_dist = {c: min((ph.cost_to[p][s] for p in ph.pots for s in ph.spots[c]), default=INF_T)
+                              for c in ph.counters}
+            self._near_ph = ph
         self.staging_set = set(c for c in counter_cells if c not in self.handoff_set)
         self.Dl = ph.Dl
         self.ph = ph
@@ -816,7 +966,12 @@ class Planner:
         for _ in range(1000):
             if not beam:
                 break
-            t_star = min(min(ck[2] for ck in n.cooks) for n in beam)
+            t_star = 10**18
+            for n in beam:
+                c0, c1 = n.cooks[0][2], n.cooks[1][2]
+                m = c0 if c0 <= c1 else c1
+                if m < t_star:
+                    t_star = m
             children = []
             rest = []
             for n in beam:
@@ -828,7 +983,7 @@ class Planner:
                 if n.cooks[i][2] >= horizon_end:
                     done.append(n)
                     continue
-                pot0 = self.potential(n, recipe)
+                pot0 = n.pv if n.pv is not None else self.potential(n, recipe)
                 cands = self.candidates(n, i, recipe, ph, allowed)
                 other_free = n.cooks[1 - i][2]
                 wait_until = max(other_free, n.cooks[i][2] + 2)
@@ -836,7 +991,7 @@ class Planner:
                 cands.append(Task(None, "wait", n.cooks[i][0], wait_until - 1, 0))
                 for task in cands:
                     ch = n.child()
-                    self.apply(ch, i, task, recipe, now, pot0)
+                    ch.pv = self.apply(ch, i, task, recipe, now, pot0)
                     if ch.first[i] is None:
                         ch.first[i] = task
                         if keep is not None and keep[i] is not None and task.key() == keep[i] \

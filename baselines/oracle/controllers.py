@@ -36,6 +36,9 @@ from baselines.oracle.sim import (
     count,
     is_ingredient,
 )
+from baselines.oracle.kitchen import INF
+
+GATE_LATER = 10**6  # option gate: a task that waits on the other cook's first
 
 
 class Oracle:
@@ -51,13 +54,114 @@ class Oracle:
             from baselines.oracle.motion2 import PLANNERS
 
             self.motion = PLANNERS[mname](self.kitchen)
+        self.motion.unblock = int(kw.get("unblock", 0))
+        if hasattr(self.motion, "turn_first"):
+            self.motion.turn_first = int(kw.get("turn_first", 0))
         self.replan_every = replan_every
         self.H = sim.H
         self.p = sim.p
         self.sim_max_steps = sim.max_steps
+        self.period = int(getattr(sim, "period", 0) or 75)
         self.opts = kw
         if kw.get("door_relay", 0) and self.kitchen.zone is not None:
             self.kitchen.add_door_handoffs()
+        if kw.get("room_stock", 0):
+            self.add_room_stock()
+        self.kitchen.same_zone = None
+        if kw.get("same_room", 0):
+            self.add_same_room()
+
+    def add_same_room(self):
+        """Option ``same_room`` (11-05, partition): when the coming kitchen divides the floor and every room but one
+        holds nothing but plate piles (no pot, window or ingredient pile), both cooks keep to that one room -- the
+        work room -- instead of one being shut in with the plates, idle but for a plate per soup; plates are laid in
+        beforehand on the counters that stay counters and are worked from the work room, nearest its pots (the
+        ``stock_plates`` machinery). Sets ``kitchen.same_zone`` (the work room's zone), read by the zone rules here
+        and by ``PoolController``'s room assignment."""
+        from baselines.oracle.kitchen import INF
+
+        k = self.kitchen
+        if k.zone is None:
+            return
+        sp = k.phase[k.split_phase]
+        if sp.n_rooms < 2:
+            return
+        work = None
+        for r in range(sp.n_rooms):
+            has = lambda cells: any(r in sp.station_rooms[c] for c in cells)
+            pots, goals = has(sp.pots), has(sp.goals)
+            ings = has([c for cells in sp.piles.values() for c in cells])
+            if pots or goals or ings:
+                if work is not None:
+                    return  # two rooms do work: not this case
+                if not (pots and goals and ings):
+                    return
+                work = r
+        if work is None:
+            return
+        k.same_zone = work
+        other = 1 - k.split_phase
+        ph = k.phase[other]
+        if not k.stock_cells[other] and ph.plate_piles:
+            pot_poses = [s for c in sp.pots for s in sp.spots[c] if sp.room[s // 4] == work]
+            cells = []
+            for c in ph.counters:
+                if c not in sp.spots or sp.static[c[1], c[0]] != WALL:
+                    continue
+                poses = [s for s in sp.spots[c] if sp.room[s // 4] == work]
+                if not poses:
+                    continue
+                d = min(sp.D[a, b] for a in pot_poses for b in poses)
+                if d < INF:
+                    cells.append((d, c))
+            k.stock_cells[other] = [c for _, c in sorted(cells)]
+
+    def add_room_stock(self):
+        """Option ``room_stock`` (11-03, family-set plans): act ahead on what a room of the coming kitchen loses.
+        When the coming kitchen divides the floor, a room that works a pot but has no pile of some ingredient
+        kind (or no plate pile) that this kitchen has, is a kitchen without it for the cook in it: lay that
+        in on this kitchen's counters that stay counters and are worked from that room, nearest its pots
+        (the ``ing_stock`` / ``stock_plates`` machinery, which by itself only sees a pile gone from the whole
+        kitchen). Only where that machinery has no cells of its own."""
+        from baselines.oracle.kitchen import INF
+
+        k = self.kitchen
+        for cur in range(2):
+            ph, nxt = k.phase[cur], k.phase[1 - cur]
+            if nxt.n_rooms < 2:
+                continue
+            ing_cells, ing_kinds, plate_cells = [], set(), []
+            for r in range(nxt.n_rooms):
+                pots = [c for c in nxt.pots if r in nxt.station_rooms[c]]
+                if not pots:
+                    continue
+                pot_poses = [s for c in pots for s in nxt.spots[c] if nxt.room[s // 4] == r]
+                lost = [kd for kd in ph.piles
+                        if not any(r in nxt.station_rooms[c] for c in nxt.piles.get(kd, []))]
+                no_plate = bool(ph.plate_piles) and not any(r in nxt.station_rooms[c] for c in nxt.plate_piles)
+                if not lost and not no_plate:
+                    continue
+                cells = []
+                for c in ph.counters:
+                    if c not in nxt.spots or nxt.static[c[1], c[0]] != WALL:
+                        continue
+                    poses = [s for s in nxt.spots[c] if nxt.room[s // 4] == r]
+                    if not poses:
+                        continue
+                    d = min(nxt.D[a, b] for a in pot_poses for b in poses)
+                    if d < INF:
+                        cells.append((d, c))
+                cells = [c for _, c in sorted(cells)]
+                if lost:
+                    ing_kinds.update(lost)
+                    ing_cells += [c for c in cells if c not in ing_cells]
+                if no_plate:
+                    plate_cells += [c for c in cells if c not in plate_cells]
+            if ing_kinds and not k.ing_stock_cells[cur]:
+                k.ing_stock_kinds[cur] = sorted(ing_kinds)
+                k.ing_stock_cells[cur] = ing_cells
+            if plate_cells and not k.stock_cells[cur]:
+                k.stock_cells[cur] = plate_cells
 
     def reset(self, obs):
         self.last_change = 0
@@ -70,6 +174,8 @@ class Oracle:
         if k.zone is not None and self.home[0] == self.home[1]:
             # both start in one zone: the second takes the other
             self.home[1] = 1 - self.home[0] if self.home[0] in (0, 1) else 1
+        if getattr(k, "same_zone", None) is not None:
+            self.home = [k.same_zone, k.same_zone]
 
     # -- what the change asks for -----------------------------------------
 
@@ -104,7 +210,9 @@ class Oracle:
                     if z >= 0:
                         self.home[i] = z
             else:
-                if self.home[0] == self.home[1] and k.phase[k.split_phase].n_rooms >= 2:
+                if getattr(k, "same_zone", None) is not None:
+                    self.home = [k.same_zone, k.same_zone]  # option same_room
+                elif self.home[0] == self.home[1] and k.phase[k.split_phase].n_rooms >= 2:
                     # both belong to one part (one was cut off there): the one nearer
                     # the other part takes it over
                     other = 1 - self.home[0] if self.home[0] in (0, 1) else 0
@@ -155,6 +263,50 @@ class Oracle:
             soon = self.earliest_change(obs) - obs.step <= opts["park_window"]
             if soon and self.sim_max_steps - obs.step > opts["park_tail"]:
                 self.park = tuple(k.park_cells[cur][: int(opts["park_cells"])])
+        # palette options (10-28): ingredients laid in for a phase without their pile
+        # (ing_stock: how many beyond what the pots need), and dishes made in a phase with no
+        # window kept on the counters nearest the next phase's windows (bank)
+        # option defer_deliver = T (11-03, outage): in the last T steps before a change into a kitchen that
+        # has a window but no pot, no ingredient pile or no plate pile (it can deliver but not make dishes),
+        # dishes are plated and kept -- delivered there, where the cooks would otherwise stand idle -- instead of
+        # walked to this kitchen's window now; never before the end of the episode
+        dd = int(self.opts.get("defer_deliver", 0))
+        if dd:
+            nxt = k.phase[1 - cur]
+            change = self.earliest_change(obs)
+            self.planner.no_deliver = bool(
+                change - obs.step <= dd and change < self.sim_max_steps and nxt.goals
+                and (not nxt.pots or not nxt.piles or not nxt.plate_piles))
+        self.planner.extra_ings = {}
+        n_ing = int(self.opts.get("ing_stock", 0))
+        if n_ing and k.ing_stock_cells[cur]:
+            self.planner.extra_ings = {kd: n_ing for kd in k.ing_stock_kinds[cur]}
+            more = k.ing_stock_cells[cur][: int(self.opts.get("ing_stock_cells", 8))]
+            stock = tuple(stock) + tuple(c for c in more if c not in stock)
+        # option stock_need = steps per soup (11-06, user: in Blackout lay in ENOUGH before a pile vanishes): when
+        # the coming kitchen has no pile of an ingredient or no plate pile (known from the change mask: before it
+        # the pair's next kitchen is A or the one this kitchen came after), lay in what the coming stretch cooks
+        # with -- S = ceil(period / stock_need) soups: 3 (S - 1) ingredients beyond the pots' own batch and S
+        # plates beyond the pots' (in place of stock_plates) -- and weigh each laid-in item stock_w (planner default
+        # 1.0; a soup is 20)
+        sn = int(self.opts.get("stock_need", 0))
+        if sn:
+            if not hasattr(self, "_stock_w0"):
+                self._stock_w0 = (opts["w_stock_ing"], opts["w_stock"])
+            n_soups = -(-int(getattr(self, "period", 75)) // sn)
+            sw = float(self.opts.get("stock_w", 5.0))
+            opts["w_stock_ing"], opts["w_stock"] = self._stock_w0
+            if k.ing_stock_cells[cur]:
+                for kd in k.ing_stock_kinds[cur]:
+                    self.planner.extra_ings[kd] = max(self.planner.extra_ings.get(kd, 0), 3 * (n_soups - 1))
+                more = k.ing_stock_cells[cur][: int(self.opts.get("ing_stock_cells", 8))]
+                stock = tuple(stock) + tuple(c for c in more if c not in stock)
+                opts["w_stock_ing"] = sw
+            if k.stock_cells[cur]:
+                extra = n_soups
+                opts["w_stock"] = sw
+        if self.opts.get("bank", 0) and k.bank_cells[cur]:
+            self.park = tuple(k.bank_cells[cur][: int(opts["park_cells"])])
         # the next phase's recipe, if it differs, matters once the change can come soon
         self.next_recipe = k.recipes[1 - cur]
         horizon = self.opts.get("compat_window", 30)
@@ -202,6 +354,8 @@ class Oracle:
         is in when the phase has two rooms, else its zone, else its seat."""
         spec = self.opts.get("roles")
         if not spec:
+            if self.opts.get("loader_role", 0):
+                return self.loader_roles(obs, ph)
             return None
         cur = obs.layout_index % 2
         table = spec.get(str(cur))
@@ -220,6 +374,36 @@ class Oracle:
         if ident[0] == ident[1]:
             ident = [0, 1]
         return [table[ident[i]] if 0 <= ident[i] < len(table) else "all" for i in range(2)]
+
+    def loader_roles(self, obs, ph):
+        """Option ``loader_role`` (palette, 10-29): in a kitchen of one room whose pots are each
+        worked from a single cell, one cook loads (ingredients only) and the other serves (plates,
+        soups, dishes) -- so the two do not queue for that cell with onions. Who loads is read
+        off the state at every plan: the one holding an ingredient (if only one does), else the
+        loader of the last plan while it does not hold a plate or a dish, else the one nearer
+        the ingredient piles. None (no roles) anywhere else."""
+        if ph.n_rooms >= 2 or not ph.pots or not ph.piles:
+            self.loader = None
+            return None
+        if any(len({s // 4 for s in ph.spots[c]}) > 1 for c in ph.pots):
+            self.loader = None
+            return None
+        ing = [bool(obs.inv[i]) and is_ingredient(obs.inv[i]) for i in range(2)]
+        busy = [bool(obs.inv[i]) and not is_ingredient(obs.inv[i]) for i in range(2)]
+        prev = getattr(self, "loader", None)
+        if ing[0] != ing[1]:
+            ld = 0 if ing[0] else 1
+        elif prev is not None and not busy[prev]:
+            ld = prev
+        elif busy[0] != busy[1]:
+            ld = 1 if busy[0] else 0
+        else:
+            piles = [c for cells in ph.piles.values() for c in cells]
+            d = [min(ph.cost_to[c][ph.pose(obs.pos[i][0], obs.pos[i][1], obs.dir[i])] for c in piles)
+                 for i in range(2)]
+            ld = 0 if d[0] <= d[1] else 1
+        self.loader = ld
+        return ["loader" if i == ld else "server" for i in range(2)]
 
     def go_home(self, obs, ph, i):
         """Goal poses that bring cook i back into its zone, if it must go now."""
@@ -320,7 +504,14 @@ class Oracle:
             keep = [t.key() if t is not None else None for t in self.tasks]
             legacy = (obs.previous_recipe | PLATE | COOKED) if obs.legacy > 0 else None
             allowed, extra, stock = self.strategy(obs, ph)
-            best = self.planner.plan(self.root(obs, ph), obs.recipe, ph, obs.step, keep=keep, legacy_dish=legacy,
+            root = self.root(obs, ph)
+            solo = self._pure_cook(obs, ph) if self.opts.get("supply_solo", 0) else None
+            if solo is not None:
+                # option supply_solo: the cook in a pile-only room is scripted (supply_need); the partner is
+                # planned alone, on the kitchen as it stands, not counting on moves the script will not make
+                root.cooks[solo][2] = 10**8
+                root.cooks[solo][3] = 10**8
+            best = self.planner.plan(root, obs.recipe, ph, obs.step, keep=keep, legacy_dish=legacy,
                                      allowed=allowed, extra_plates=extra, stock_cells=stock,
                                      next_recipe=self.next_recipe, compat_risk=self.compat_risk,
                                      park_cells=self.park)
@@ -333,8 +524,419 @@ class Oracle:
                 if self.next_task[i] is None and t.kind != "wait" and t is not best.first[i]:
                     self.next_task[i] = t
             self.last_plan_step = obs.step
+        if self.opts.get("supply_need", 0):
+            self.supply_need(obs, ph)
+        elif self.opts.get("supplier", 0):
+            self.supplier_override(obs, ph)
+        if getattr(self.kitchen, "same_zone", None) is not None:
+            self.same_room_stock(obs, ph)
+        if self.opts.get("lane", 0):
+            self.clear_lane(obs, ph)
         self.apply_force(obs, changed_hands)
         return self.execute(obs, ph)
+
+    def clear_lane(self, obs, ph):
+        """Option ``lane`` (11-05, general heuristic; distance_2 D/E): in a kitchen of two or more rooms, a cook that
+        holds a plate while no pot of its room cooks or holds a soup, and an ingredient one of those pots can take
+        waits on a hand-over counter of its room, puts the plate down on a free counter of its own room (not a
+        hand-over), so its hands are free to take the ingredient in -- instead of both standing, one with the plate,
+        the other with the next onion, the hand-over full."""
+        from baselines.oracle.planner import Task
+        from baselines.oracle.sim import PLATE
+
+        if ph.n_rooms < 2:
+            return
+        n_recipe = count(obs.recipe)
+        if int(self.opts["lane"]) >= 2:
+            self._dish_lane(obs, ph, Task)
+        for i in range(2):
+            if obs.inv[i] != PLATE:
+                continue
+            r = ph.room_of(*obs.pos[i])
+            if r < 0:
+                continue
+            pots = [c for c in ph.pots if r in ph.station_rooms[c]]
+            if not pots:
+                continue
+            busy = any(int(obs.timer[y, x]) > 0 or int(obs.items[y, x]) & COOKED for (x, y) in pots)
+            room_left = any(count(int(obs.items[y, x])) < n_recipe for (x, y) in pots)
+            if busy or not room_left:
+                continue
+            hand = [c for c in ph.counters if r in ph.station_rooms[c] and len(ph.station_rooms[c]) >= 2]
+            if not any(is_ingredient(int(obs.items[c[1], c[0]])) for c in hand):
+                continue
+            own = [c for c in ph.counters if ph.station_rooms[c] == {r} and not int(obs.items[c[1], c[0]])]
+            if not own:
+                continue
+            pose = ph.pose(obs.pos[i][0], obs.pos[i][1], obs.dir[i])
+            c = min(own, key=lambda c: ph.cost_to[c][pose])
+            self.tasks[i] = Task(c, "put_counter", 0, obs.step, PLATE)
+
+    def _dish_lane(self, obs, ph, Task):
+        """``lane`` >= 2: the way back for the dish. When cook i's room cooks but has no window (its dishes cross the
+        hand-overs to the partner's room) and the soup is cooked, cooking with at most ``lane_soon`` (8) steps to go,
+        or already in i's hands as a dish: the partner does not fill the last free hand-over with an ingredient (it
+        puts it down on a counter of its own room instead), and if every hand-over is taken and one holds an
+        ingredient while i holds the dish, the partner, hands free, takes that ingredient back off."""
+        soon = int(self.opts.get("lane_soon", 8))
+        for i in range(2):
+            j = 1 - i
+            r, r2 = ph.room_of(*obs.pos[i]), ph.room_of(*obs.pos[j])
+            if r < 0 or r2 < 0 or r == r2:
+                continue
+            if any(r in ph.station_rooms[c] for c in ph.goals) or not any(r2 in ph.station_rooms[c] for c in ph.goals):
+                continue
+            pots = [c for c in ph.pots if r in ph.station_rooms[c]]
+            dish = bool(obs.inv[i] & COOKED)
+            due = dish or any(int(obs.items[y, x]) & COOKED or 0 < int(obs.timer[y, x]) <= soon for (x, y) in pots)
+            if not due:
+                continue
+            hand = [c for c in ph.counters if r in ph.station_rooms[c] and r2 in ph.station_rooms[c]]
+            if not hand:
+                continue
+            free = [c for c in hand if not int(obs.items[c[1], c[0]])]
+            held = obs.inv[j]
+            pose = ph.pose(obs.pos[j][0], obs.pos[j][1], obs.dir[j])
+            t = self.tasks[j]
+            if held and is_ingredient(held) and len(free) <= 1 and t is not None and t.kind in ("put_counter", "drop") \
+                    and t.cell in hand:
+                own = [c for c in ph.counters if ph.station_rooms[c] == {r2} and not int(obs.items[c[1], c[0]])]
+                self.tasks[j] = Task(min(own, key=lambda c: ph.cost_to[c][pose]), "put_counter", 0, obs.step, held) \
+                    if own else None
+            elif dish and not free and not held:
+                ings = [c for c in hand if is_ingredient(int(obs.items[c[1], c[0]]))]
+                if ings:
+                    c = min(ings, key=lambda c: ph.cost_to[c][pose])
+                    self.tasks[j] = Task(c, "pick_counter", 0, obs.step, int(obs.items[c[1], c[0]]))
+
+    def same_room_stock(self, obs, ph):
+        """Option ``same_room``: in the last ``same_room_window`` steps (default 20, the mask) before the change into a
+        kitchen whose plates will be shut in a room of their own, one cook lays in plates on the work room's stock
+        counters until ``same_room`` of them wait there: the cook with free hands (or a plate) nearer the plate
+        pile; what it holds otherwise is left to the planner."""
+        from baselines.oracle.planner import Task
+        from baselines.oracle.sim import PLATE
+
+        k = self.kitchen
+        cur = obs.layout_index % 2
+        if cur == k.split_phase or not ph.plate_piles:
+            return
+        if self.earliest_change(obs) - obs.step > int(self.opts.get("same_room_window", 20)):
+            return
+        cells = [c for c in k.stock_cells[cur] if c in ph.spots]
+        if not cells:
+            return
+        have = sum(1 for c in cells if int(obs.items[c[1], c[0]]) == PLATE)
+        if have >= int(self.opts["same_room"]):
+            return
+        free = [c for c in cells if not int(obs.items[c[1], c[0]])]
+        cand = []
+        for i in range(2):
+            held = obs.inv[i]
+            if held not in (0, PLATE):
+                continue
+            pose = ph.pose(obs.pos[i][0], obs.pos[i][1], obs.dir[i])
+            d = min(ph.cost_to[c][pose] for c in ph.plate_piles)
+            cand.append((0 if held == PLATE else 1, d, i, pose))
+        if not cand or not free:
+            return
+        _, _, i, pose = min(cand)
+        if obs.inv[i] == PLATE:
+            c = min(free, key=lambda c: ph.cost_to[c][pose])
+            self.tasks[i] = Task(c, "put_counter", 0, obs.step, PLATE)
+        else:
+            c = min(ph.plate_piles, key=lambda c: ph.cost_to[c][pose])
+            self.tasks[i] = Task(c, "pick_plate", 0, obs.step, PLATE)
+
+    def supplier_override(self, obs, ph, only=None):
+        """Option ``supplier`` = N (11-03, family-set plans): in a kitchen of two or more rooms the cooks pass
+        supplies across the wall without standing idle.
+
+        * A cook whose room works no pot and no window (only piles) can do nothing else: it always takes from its
+          room's pile and puts it on the free hand-over counter nearest the partner's pots, until N items wait on
+          those counters (a plate only while fewer than one waits per two waiting ingredients, when it has both).
+        * With option ``supply_idle`` also a cook whose room has more: whenever the planner leaves it idle (no
+          task or a wait), it passes over what the partner's room has a pot for but no pile of (ingredients up to
+          N waiting, plates up to one), empty-handed or holding it already.
+        Overrides the planner's task for that cook only; the partner's plan is the planner's."""
+        from baselines.oracle.planner import Task
+        from baselines.oracle.sim import ING_BASE, PLATE, PLATE_PILE
+
+        cap = int(self.opts["supplier"])
+        idle_too = bool(self.opts.get("supply_idle", 0))
+        if ph.n_rooms < 2:
+            return
+        rooms = [ph.room_of(*obs.pos[i]) for i in range(2)]
+        for i in range(2):
+            if only is not None and i != only:
+                continue
+            r, r2 = rooms[i], rooms[1 - i]
+            if r < 0 or r2 < 0 or r == r2:
+                continue
+            pots2 = [c for c in ph.pots if r2 in ph.station_rooms[c]]
+            if not pots2:
+                continue
+            pure = not any(r in ph.station_rooms[c] for c in ph.pots + ph.goals)
+            t = self.tasks[i]
+            if not pure and not (idle_too and (t is None or t.kind == "wait" or t.cell is None)):
+                continue
+            kinds2 = {kd for kd, cells in ph.piles.items() if any(r2 in ph.station_rooms[c] for c in cells)}
+            ing = [c for kd, cells in ph.piles.items() for c in cells if r in ph.station_rooms[c]
+                   and (pure or kd not in kinds2)]
+            plates = [c for c in ph.plate_piles if r in ph.station_rooms[c]]
+            if plates and not pure and any(r2 in ph.station_rooms[c] for c in ph.plate_piles):
+                plates = []
+            if not ing and not plates:
+                continue
+            hand = [c for c in ph.counters if r in ph.station_rooms[c] and r2 in ph.station_rooms[c]]
+            if self.earliest_change(obs) - obs.step <= int(self.opts.get("supply_stop", 12)):
+                # the change is near: only counters that stay counters in the coming kitchen
+                nxt = self.kitchen.phase[1 - obs.layout_index % 2]
+                hand = [c for c in hand if nxt.static[c[1], c[0]] == WALL]
+            if not hand:
+                continue
+
+            def far(c):
+                poses = [s for s in ph.spots[c] if ph.room[s // 4] == r2]
+                if not poses:
+                    return 10**6
+                return min(ph.cost_to[p][s] for p in pots2 for s in poses)
+
+            items = [int(obs.items[c[1], c[0]]) for c in hand]
+            n_plates = sum(1 for it in items if it == PLATE)
+            n_ing = sum(1 for it in items if it and is_ingredient(it))
+            held = obs.inv[i]
+            pose = ph.pose(obs.pos[i][0], obs.pos[i][1], obs.dir[i])
+            if held:
+                if not (is_ingredient(held) or held == PLATE):
+                    continue  # a dish: the planner's
+                free = [c for c, it in zip(hand, items) if not it]
+                # in a room with a window, keep one hand-over free for the dishes coming back
+                if not pure and len(free) <= 1:
+                    free = []
+                if free:
+                    c = min(free, key=lambda c: (far(c), ph.cost_to[c][pose]))
+                    self.tasks[i] = Task(c, "put_counter", 0, obs.step, held)
+                elif pure:
+                    self.tasks[i] = None
+                continue
+            plate_cap = cap if pure else 1
+            want_plate = bool(plates) and n_plates < plate_cap and (not ing or 2 * n_plates < n_ing)
+            want_ing = bool(ing) and n_ing < cap
+            if not want_plate and not want_ing:
+                if pure:
+                    self.tasks[i] = None
+                continue
+            src = plates if want_plate else ing
+            c = min(src, key=lambda c: ph.cost_to[c][pose])
+            kind = "pick_plate" if int(ph.static[c[1], c[0]]) == PLATE_PILE else "pick_ing"
+            item = PLATE if kind == "pick_plate" else int(4 << (2 * (int(ph.static[c[1], c[0]]) - ING_BASE)))
+            self.tasks[i] = Task(c, kind, 0, obs.step, item)
+
+    def _pure_cook(self, obs, ph):
+        """The cook (0 / 1) whose room in a divided kitchen works no pot and no window but has a pile, while the
+        partner's room works a pot; else None."""
+        if ph.n_rooms < 2:
+            return None
+        rooms = [ph.room_of(*obs.pos[i]) for i in range(2)]
+        for i in range(2):
+            r, r2 = rooms[i], rooms[1 - i]
+            if r < 0 or r2 < 0 or r == r2:
+                continue
+            if any(r in ph.station_rooms[c] for c in ph.pots + ph.goals):
+                continue
+            if not any(r2 in ph.station_rooms[c] for c in ph.pots):
+                continue
+            if any(r in ph.station_rooms[c] for c in ph.plate_piles) or any(
+                    r in ph.station_rooms[c] for cells in ph.piles.values() for c in cells):
+                return i
+        return None
+
+    def supply_need(self, obs, ph, only=None):
+        """Option ``supply_need`` = N (11-03, family-set plans; a successor of ``supplier``): in a kitchen of two or
+        more rooms, a cook that can reach a pile its partner's room lacks passes what the partner's pots need,
+        in the order they need it, over the hand-over counters between the two rooms.
+
+        Need, from the partner's room: a plate per pot that cooks or holds a soup (first), the ingredients its
+        unfinished pots still miss, then the next batch of a full pot (N - 1 ahead at most); minus what the
+        partner holds and what already waits on the hand-overs. A cook whose room works no pot and no window
+        is always on this (it has nothing else to do); with option ``supply_idle`` a cook whose room has more
+        only when the planner leaves it idle. Something held that nothing needs now is passed only while two
+        or more hand-overs are free, else put down on a counter of its own room. Overrides the planner's task
+        for that cook only (``only``: GREEDY's own seat)."""
+        from baselines.oracle.planner import Task
+        from baselines.oracle.sim import ING_BASE, PLATE, PLATE_PILE
+
+        ahead = max(0, int(self.opts["supply_need"]) - 1)
+        idle_too = bool(self.opts.get("supply_idle", 0))
+        if ph.n_rooms < 2:
+            return
+        rooms = [ph.room_of(*obs.pos[i]) for i in range(2)]
+        n_recipe = count(obs.recipe)
+        near_change = self.earliest_change(obs) - obs.step <= int(self.opts.get("supply_stop", 12))
+        nxt = self.kitchen.phase[1 - obs.layout_index % 2]
+        for i in range(2):
+            if only is not None and i != only:
+                continue
+            r, r2 = rooms[i], rooms[1 - i]
+            if r < 0 or r2 < 0 or r == r2:
+                continue
+            pots2 = [c for c in ph.pots if r2 in ph.station_rooms[c]]
+            if not pots2:
+                continue
+            pure = not any(r in ph.station_rooms[c] for c in ph.pots + ph.goals)
+            t = self.tasks[i]
+            if not pure and not (idle_too and (t is None or t.kind == "wait" or t.cell is None)):
+                continue
+            ing2 = any(r2 in ph.station_rooms[c] for cells in ph.piles.values() for c in cells)
+            plate2 = any(r2 in ph.station_rooms[c] for c in ph.plate_piles)
+            ing = [c for cells in ph.piles.values() for c in cells if r in ph.station_rooms[c]] if not ing2 else []
+            plates = [c for c in ph.plate_piles if r in ph.station_rooms[c]] if not plate2 else []
+            if not ing and not plates:
+                continue
+            hand = [c for c in ph.counters if r in ph.station_rooms[c] and r2 in ph.station_rooms[c]]
+            if near_change:
+                hand = [c for c in hand if nxt.static[c[1], c[0]] == WALL]
+            if not hand:
+                continue
+            # what the partner's pots need
+            need_plate = need_ing = need_next = 0
+            for (x, y) in pots2:
+                cont, timer = int(obs.items[y, x]), int(obs.timer[y, x])
+                if timer > 0 or cont & COOKED:
+                    need_plate += 1
+                    need_next += n_recipe
+                else:
+                    k = count(cont)
+                    if k >= n_recipe:
+                        need_plate += 1
+                        need_next += n_recipe
+                    else:
+                        need_ing += n_recipe - k
+            held2 = obs.inv[1 - i]
+            if held2 == PLATE:
+                need_plate -= 1
+            elif held2 and is_ingredient(held2):
+                need_ing -= 1
+            items = [int(obs.items[c[1], c[0]]) for c in hand]
+            for it in items:
+                if it == PLATE:
+                    need_plate -= 1
+                elif it and is_ingredient(it):
+                    if need_ing > 0:
+                        need_ing -= 1
+                    else:
+                        need_next -= 1
+            need_next = min(need_next, ahead)
+            free = [c for c, it in zip(hand, items) if not it]
+
+            def far(c):
+                poses = [s for s in ph.spots[c] if ph.room[s // 4] == r2]
+                if not poses:
+                    return 10**6
+                return min(ph.cost_to[p][s] for p in pots2 for s in poses)
+
+            held = obs.inv[i]
+            pose = ph.pose(obs.pos[i][0], obs.pos[i][1], obs.dir[i])
+            if not held and hasattr(self, "_staging"):
+                self._staging[i] = None
+            if held and pure and getattr(self, "_staging", [None, None])[i] == held and self.opts.get("supply_stage", 0):
+                # carrying something to stage: onto the free counter of the own room nearest the hand-overs
+                own = self._stage_cells(obs, ph, r, hand)
+                if own:
+                    self.tasks[i] = Task(own[0], "put_counter", 0, obs.step, held)
+                    continue
+            if held:
+                if held == PLATE:
+                    useful = plates and need_plate > 0
+                elif is_ingredient(held):
+                    useful = bool(ing) and (need_ing > 0 or need_next > 0)
+                else:
+                    continue  # a dish: the planner's
+                spare = len(free) - (0 if pure else 1)  # in a room with a window one stays free for dishes
+                if free and (useful and spare >= 1 or spare >= 2):
+                    c = min(free, key=lambda c: (far(c), ph.cost_to[c][pose]))
+                    self.tasks[i] = Task(c, "put_counter", 0, obs.step, held)
+                elif pure and useful and self.opts.get("supply_stage", 0):
+                    # every hand-over taken: wait at the one the partner clears first, item in hand
+                    c = min(hand, key=lambda c: (far(c), ph.cost_to[c][pose]))
+                    self.tasks[i] = Task(c, "put_counter", 0, obs.step, held)
+                elif pure:
+                    own = [c for c in ph.counters if ph.station_rooms[c] == {r} and not int(obs.items[c[1], c[0]])]
+                    if not useful and own:
+                        c = min(own, key=lambda c: ph.cost_to[c][pose])
+                        self.tasks[i] = Task(c, "put_counter", 0, obs.step, held)
+                    else:
+                        self.tasks[i] = None
+                continue
+            if len(free) - (0 if pure else 1) < 1 and not (pure and self.opts.get("supply_stage", 0)):
+                if pure:
+                    self.tasks[i] = None
+                continue
+            plate_now = bool(plates) and need_plate > 0
+            src, kind = None, None
+            if plate_now and (need_ing <= 0 or not ing):
+                src, kind = plates, "pick_plate"
+            elif ing and need_ing > 0:
+                src, kind = ing, "pick_ing"
+            elif plate_now:
+                src, kind = plates, "pick_plate"
+            elif ing and need_next > 0:
+                src, kind = ing, "pick_ing"
+            if src is None:
+                if pure:
+                    self.tasks[i] = None
+                    self._stage(obs, ph, i, r, hand, ing, plates, pose, need_plate, Task)
+                continue
+            # an item on a counter of the cook's own room is taken before the pile
+            own_items = [c for c in ph.counters if r in ph.station_rooms[c] and c not in hand
+                         and int(obs.items[c[1], c[0]]) and (
+                             (kind == "pick_plate" and int(obs.items[c[1], c[0]]) == PLATE) or
+                             (kind == "pick_ing" and is_ingredient(int(obs.items[c[1], c[0]]))))]
+            c = min(src, key=lambda c: ph.cost_to[c][pose])
+            if own_items:
+                c2 = min(own_items, key=lambda c: ph.cost_to[c][pose])
+                if ph.cost_to[c2][pose] <= ph.cost_to[c][pose]:
+                    self.tasks[i] = Task(c2, "pick_counter", 0, obs.step, int(obs.items[c2[1], c2[0]]))
+                    continue
+            item = PLATE if kind == "pick_plate" else int(4 << (2 * (int(ph.static[c[1], c[0]]) - ING_BASE)))
+            self.tasks[i] = Task(c, kind, 0, obs.step, item)
+
+    def _stage_cells(self, obs, ph, r, hand):
+        """Free counters worked only from room r, nearest the hand-over counters first (option supply_stage)."""
+        hand_poses = [s for c in hand for s in ph.spots[c] if ph.room[s // 4] == r]
+        cells = []
+        for c in ph.counters:
+            if ph.station_rooms[c] != {r} or int(obs.items[c[1], c[0]]):
+                continue
+            d = min((ph.D[a, b] for a in hand_poses for b in ph.spots[c]), default=10**6)
+            cells.append((d, c))
+        return [c for _, c in sorted(cells)]
+
+    def _stage(self, obs, ph, i, r, hand, ing, plates, pose, need_plate, Task):
+        """Option ``supply_stage`` = M: a supplier with nothing needed lays the next items in on its own room's
+        counters nearest the hand-overs (at most M waiting there), so it passes them in a few steps when asked."""
+        from baselines.oracle.sim import ING_BASE, PLATE, PLATE_PILE
+
+        m = int(self.opts.get("supply_stage", 0))
+        if not m or obs.inv[i]:
+            return
+        if self.earliest_change(obs) - obs.step <= int(self.opts.get("supply_stop", 12)):
+            return
+        staged = [int(obs.items[c[1], c[0]]) for c in ph.counters if ph.station_rooms[c] == {r}]
+        n_ing = sum(1 for it in staged if it and is_ingredient(it))
+        n_pl = sum(1 for it in staged if it == PLATE)
+        if n_ing + n_pl >= m or not self._stage_cells(obs, ph, r, hand):
+            return
+        src = plates if plates and (not ing or 3 * n_pl < n_ing) else ing
+        if not src:
+            return
+        c = min(src, key=lambda c: ph.cost_to[c][pose])
+        item = PLATE if int(ph.static[c[1], c[0]]) == PLATE_PILE else int(4 << (2 * (int(ph.static[c[1], c[0]]) - ING_BASE)))
+        if not hasattr(self, "_staging"):
+            self._staging = [None, None]
+        self._staging[i] = item
+        self.tasks[i] = Task(c, "pick_plate" if item == PLATE else "pick_ing", 0, obs.step, item)
 
     def apply_force(self, obs, changed_hands):
         """Tasks imposed from outside (rollout search) hold until that cook's hands change."""
@@ -414,6 +1016,12 @@ class Oracle:
             goals.append(frozenset(ph.spots[t.cell]))
             inter.append(self.valid_now(obs, i, t))
         poses = [ph.pose(obs.pos[i][0], obs.pos[i][1], obs.dir[i]) for i in range(2)]
+        if self.opts.get("gate", 0):
+            self._gate(obs, ph, poses, goals, inter)
+        if self.opts.get("unlock", 0):
+            out = self._unlock(obs, ph, poses, goals, inter)
+            if out is not None:
+                return out
         if not self.opts.get("lookahead_motion", 0):
             return self.motion.act(ph, poses, goals, inter)
         nexts, waits = [None, None], [1, 1]
@@ -425,6 +1033,157 @@ class Oracle:
             if t is not None and t.cell is not None and not inter[i]:
                 waits[i] = self.expected_wait(obs, t)
         return self.motion.act(ph, poses, goals, inter, next_goals=nexts, waits=waits)
+
+    def _ready_in(self, obs, i, t):
+        """Steps until cook i's task can be done at its station: 0 now; a soup's cooking time left; GATE_LATER when
+        it waits on something else first (a pot that still holds a soup must be emptied before it takes the next
+        batch; a soup that is not cooking yet)."""
+        if self.valid_now(obs, i, t):
+            return 0
+        x, y = t.cell
+        it, timer = int(obs.items[y, x]), int(obs.timer[y, x])
+        if t.kind == "soup" and obs.inv[i] == PLATE:
+            if timer > 0:
+                return timer
+        return GATE_LATER
+
+    @staticmethod
+    def _dead_end(ph, c):
+        x, y = ph.cells[c]
+        n = 0
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            j = ph.cell_index.get((x + dx, y + dy))
+            n += j is not None and ph.floor[j]
+        return n <= 1
+
+    @staticmethod
+    def _dead_end_len(ph, c):
+        """Cells of the one-wide way from dead-end cell c to the first cell with three or more floor neighbours."""
+        def nbrs(ci):
+            x, y = ph.cells[ci]
+            out = []
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                j = ph.cell_index.get((x + dx, y + dy))
+                if j is not None and ph.floor[j]:
+                    out.append(j)
+            return out
+
+        prev, cur, n = None, c, 1
+        while True:
+            nb = [j for j in nbrs(cur) if j != prev]
+            if len(nb) != 1 or len(nbrs(nb[0])) > 2:
+                return n
+            prev, cur, n = cur, nb[0], n + 1
+
+    def _gate(self, obs, ph, poses, goals, inter):
+        """Option ``gate`` (11-06, Blackout 1: two cooks shuffling in the one-wide way to the pot): when both cooks
+        make for the same dead-end cell (one floor neighbour: they cannot pass there) and one of them cannot do its
+        task there before the other has done its own (an onion for a pot whose soup is still in it, while the
+        partner brings the plate for that soup), the later one waits
+        outside: its goal becomes the nearest free cell, on its way, off the earlier one's way in and out (the walk
+        to its station and on to its next one -- for a soup, to the nearest window). In a dead end it so stands
+        aside instead of stepping in and out in front of the partner. Goals change in place; nothing else."""
+        tasks = self.tasks
+        if any(g is None for g in goals) or any(t is None or t.kind == "wait" or t.cell is None for t in tasks):
+            return
+        cells = [{s // 4 for s in goals[i]} for i in range(2)]
+        shared = cells[0] & cells[1]
+        # only where the two cannot pass: a shared cell at the end of a one-wide way (one floor neighbour)
+        if not any(self._dead_end(ph, c) for c in shared):
+            return
+        r = [self._ready_in(obs, i, tasks[i]) for i in range(2)]
+        alike = r[0] == r[1]
+        if alike:
+            # gate = 2 (11-06, found on a map test kitchen F: the second cook walked up the one-wide way behind the first to the same
+            # far pile and came back empty): with both ready alike, the one farther from the shared cell waits
+            # (cook 1 on a tie), off the nearer one's way in and on -- for a pile, near the pot it then works
+            if int(self.opts.get("gate", 0)) < 2:
+                return
+            # only up a long one-wide way (>= gate_len cells from the dead end to the first fork): following
+            # up a short one costs a step or two
+            if max(self._dead_end_len(ph, c) for c in shared if self._dead_end(ph, c)) < int(
+                    self.opts.get("gate_len", 4)):
+                return
+            D = ph.Dl
+            d = [min(D[poses[i]][g] for g in goals[i]) for i in range(2)]
+            q = 0 if d[0] > d[1] else 1
+        else:
+            q = 0 if r[0] > r[1] else 1  # the one that waits
+        p = 1 - q
+        # the earlier one's way: to its station, then on to its next station
+        bad = set()
+        fP = self.motion.field(ph, goals[p])
+        hz = 4 * self.motion.horizon if alike else self.motion.horizon  # gate 2 (alike): the whole long way
+        trajP = self.motion._greedy_path(ph, poses[p], fP, hz)
+        bad.update(s // 4 for s in trajP)
+        nxt = None
+        nt = getattr(self, "next_task", [None, None])[p]
+        if nt is not None and nt.cell in ph.spots:
+            nxt = frozenset(ph.spots[nt.cell])
+        elif tasks[p].kind == "soup" and ph.goals:
+            nxt = frozenset(s for g in ph.goals for s in ph.spots[g])
+        elif alike and tasks[p].kind in ("pick_ing", "pick_plate") and ph.pots:
+            nxt = frozenset(s for c in ph.pots for s in ph.spots[c])
+        if nxt is not None:
+            end = trajP[-1]
+            trajN = self.motion._greedy_path(ph, end, self.motion.field(ph, nxt), hz)
+            bad.update(s // 4 for s in trajN)
+        D = ph.Dl
+        best = None
+        for g in goals[q]:
+            for s in range(ph.S):
+                if not ph.floor[s // 4] or s // 4 in bad:
+                    continue
+                a, b = D[poses[q]][s], D[s][g]
+                if a >= INF or b >= INF:
+                    continue
+                key = (a + b, b)
+                if best is None or key < best[0]:
+                    best = (key, s)
+        if best is None:
+            return
+        # any facing at the waiting cell
+        c = best[1] // 4
+        goals[q] = frozenset(4 * c + d for d in range(4))
+        inter[q] = False
+
+    def _unlock(self, obs, ph, poses, goals, inter):
+        """Option ``unlock`` (11-05, general heuristic): two cooks that shuffle back and forth (the same cells and
+        hands every other step for 7 steps, e.g. face to face in a one-wide corridor, each waiting for the other to
+        give way) are parted: for ``unlock`` steps one of them -- the one without a plate or dish, else cook 1; the
+        other one the next time it happens -- yields: it has no goal, and the motion layer walks it off the
+        other's way (the ``unblock`` rule) while the other goes on."""
+        hist = getattr(self, "_hist", None)
+        if hist is None or (hist and hist[-1][0] > obs.step) or (hist and hist[-1][0] < obs.step - 1):
+            hist = self._hist = []
+            self._yield = None
+            self._yields = 0
+        hist.append((obs.step, tuple(tuple(p) for p in obs.pos), tuple(obs.inv)))
+        del hist[:-8]
+        y = self._yield
+        if y is None or obs.step >= y[1]:
+            self._yield = None
+            if len(hist) >= 7:
+                h = [x[1:] for x in hist[-7:]]
+                if h[6] == h[4] == h[2] == h[0] and h[5] == h[3] == h[1] and h[6] != h[5]:
+                    serving = [bool(obs.inv[i] & (PLATE | COOKED)) for i in range(2)]
+                    q = 1 if serving[0] == serving[1] else (0 if serving[1] else 1)
+                    if self._yields % 2:
+                        q = 1 - q
+                    self._yields += 1
+                    self._yield = (q, obs.step + int(self.opts["unlock"]))
+                    del hist[:]
+        if self._yield is None:
+            return None
+        q = self._yield[0]
+        g, it = list(goals), list(inter)
+        g[q], it[q] = None, False
+        keep = self.motion.unblock
+        self.motion.unblock = 1
+        try:
+            return self.motion.act(ph, poses, g, it)
+        finally:
+            self.motion.unblock = keep
 
     def expected_wait(self, obs, t):
         """Steps until a task that cannot be done yet will be possible by

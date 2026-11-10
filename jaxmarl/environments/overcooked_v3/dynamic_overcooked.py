@@ -56,6 +56,10 @@ class OvercookedV3(OvercookedV3Base):
         cancel_layout_changes: bool = False,
         pool_maps=None,
         pool_transforms=None,
+        pool_original_first_only: bool = False,
+        transition_warning_range=None,
+        transition_countdown_scale=None,
+        pool_episode_plan=None,
         **kwargs,
     ):
         if transition_observer not in self.TRANSITION_OBSERVERS:
@@ -109,6 +113,22 @@ class OvercookedV3(OvercookedV3Base):
         )
         self.transition_observer = transition_observer
         self.transition_warning_steps = transition_warning_steps
+        # transition_warning_range (11-03, user: alert "random"): (low, high),
+        # each change of an episode alerted its own number of steps ahead,
+        # drawn from low .. high (both included); transition_warning_steps then
+        # only bounds it. Pool layouts only.
+        if transition_warning_range is not None:
+            low, high = (int(value) for value in transition_warning_range)
+            if not 0 < low <= high <= transition_warning_steps:
+                raise ValueError(
+                    "transition_warning_range must satisfy 0 < low <= high <= transition_warning_steps"
+                )
+            transition_warning_range = (low, high)
+        self.transition_warning_range = transition_warning_range
+        # transition_countdown_scale (11-03, user): the countdown reads the steps
+        # left over this scale, so its value means the same whatever the alert
+        # length (20 for the alert-length runs); by default the alert length.
+        self.transition_countdown_scale = int(transition_countdown_scale or transition_warning_steps)
         # transition_alert_scope "every" counts down to every change. "once"
         # raises the alert on a single step, the one at which the still
         # stretch at the start of a drawn or periodic schedule ends (step
@@ -225,7 +245,17 @@ class OvercookedV3(OvercookedV3Base):
         self.unique_phase_indices = jnp.asarray(
             self._find_distinct_kitchens(dynamic_layout), dtype=jnp.int32
         )
+        # pool_original_first_only (10-28, user): the drawn map's A is played
+        # in the first stretch only; every change after that goes to another
+        # of its allowed changes (never the one in play), so no stretch
+        # returns to A.
+        self.pool_original_first_only = bool(pool_original_first_only)
         self._setup_pool(dynamic_layout, pool_maps, pool_transforms)
+        if self.pool_original_first_only and not self.is_pool:
+            raise ValueError("pool_original_first_only needs a layout pool")
+        if self.transition_warning_range is not None and not self.is_pool:
+            raise ValueError("transition_warning_range needs a layout pool")
+        self._setup_episode_plan(dynamic_layout, pool_episode_plan)
 
         if self.num_agents != 2:
             raise ValueError(
@@ -318,6 +348,52 @@ class OvercookedV3(OvercookedV3Base):
         self.pool_phase_map = jnp.asarray(phase_map, dtype=jnp.int32)
         self.pool_phase_transform = jnp.asarray(phase_change, dtype=jnp.int32)
 
+    def _setup_episode_plan(self, dynamic_layout, plan):
+        """Evaluation plans (11-03, user; ``layout_pools.palette_plan``): every
+        episode plays a fixed kitchen order, episode k the plan's order k (and
+        under a drawn alert length its fixed alert lengths), so all pairs and
+        evaluations see the same episodes. Needs ``reset(key, episode=k)``."""
+        self.pool_episode_plan = plan
+        if plan is None:
+            return
+        from jaxmarl.environments.overcooked_v3.layout_pools import (
+            palette_plan,
+            palette_plan_warnings,
+        )
+
+        if not self.is_pool:
+            raise ValueError("pool_episode_plan needs a layout pool")
+        from jaxmarl.environments.overcooked_v3.palette_layout_data import palette_splits
+
+        splits = palette_splits()
+        table = []
+        for index in np.asarray(self.pool_allowed_maps):
+            name = self.pool_map_names[int(index)]
+            # 11-06: each set's own training / test changes
+            orders = palette_plan(plan, *splits[name])
+            start = int(dynamic_layout.map_starts[int(index)])
+            changes = list(dynamic_layout.map_transform_names[int(index)])
+            rows = []
+            for order in orders:
+                row = []
+                for letter in order:
+                    if letter == "A":
+                        row.append(start)
+                    elif f"{name}:{letter}" in changes:
+                        row.append(start + 1 + changes.index(f"{name}:{letter}"))
+                    else:
+                        raise ValueError(f"pool_episode_plan {plan!r}: {name} has no change {letter}")
+                rows.append(row)
+            table.append(rows)
+        self.plan_sequences = jnp.asarray(table, dtype=jnp.int32)
+        self.plan_episodes = len(orders)
+        changes = len(orders[0]) - 1
+        if self.transition_warning_range is not None:
+            warnings = palette_plan_warnings(*self.transition_warning_range, changes)
+        else:
+            warnings = np.full((len(orders), changes), self.transition_warning_steps)
+        self.plan_warnings = jnp.asarray(warnings, dtype=jnp.int32)
+
     def sample_pool_sequence(self, key: PRNGKeyArray, length: int) -> jax.Array:
         """The flat phase after each number of changes, 0 .. length - 1: the
         drawn map's A after an even number, after an odd number one of its
@@ -327,6 +403,18 @@ class OvercookedV3(OvercookedV3Base):
         start = self.pool_map_starts[self.pool_allowed_maps[row]]
         draws = jax.random.randint(change_key, (length,), 0, self.pool_allowed_counts[row])
         changes = self.pool_allowed_changes[row][draws]
+        if self.pool_original_first_only:
+            # After the first change, each next one moves 1 .. count - 1 places
+            # round the allowed changes, so it is uniform over the others
+            # (with a single allowed change it can only stay).
+            count = self.pool_allowed_counts[row]
+            first_key, step_key = jax.random.split(change_key)
+            first = jax.random.randint(first_key, (), 0, count)
+            moves = jax.random.randint(step_key, (length,), 1, jnp.maximum(count, 2))
+            moves = jnp.where(count > 1, moves, 0).at[0].set(0).at[1].set(0)
+            draws = (first + jnp.cumsum(moves)) % count
+            changes = self.pool_allowed_changes[row][draws]
+            return jnp.where(jnp.arange(length) == 0, start, changes).astype(jnp.int32)
         return jnp.where(jnp.arange(length) % 2 == 0, start, changes).astype(jnp.int32)
 
     def _pool_sequence_ready(self, ends, sequence) -> bool:
@@ -517,26 +605,34 @@ class OvercookedV3(OvercookedV3Base):
             return self.window_alert_active(step, ends)
         return self.once_alert_active(step, ends)
 
-    def get_transition_countdown(self, step: jax.Array, ends=None) -> jax.Array:
+    def _warning_steps(self, step: jax.Array, ends=None, warnings=None):
+        """How many steps ahead the coming change is alerted: its own drawn
+        length when the episode carries them, else transition_warning_steps."""
+        if warnings is None or warnings.shape[0] == 0 or self._no_schedule(ends):
+            return self.transition_warning_steps
+        coming = jnp.minimum(self._changes_so_far(step, ends), warnings.shape[0] - 1)
+        return warnings[coming]
+
+    def get_transition_countdown(self, step: jax.Array, ends=None, warnings=None) -> jax.Array:
         if self.transition_alert_scope == "time":
             return (step / float(self.max_steps)).astype(jnp.float32)
         if self.transition_alert_scope in ("once", "window"):
             return jnp.where(self.scope_alert_active(step, ends), 1.0, 0.0).astype(jnp.float32)
         steps_remaining = self.get_steps_until_layout_change(step, ends)
-        warning_active = self.get_transition_warning_active(step, ends)
+        warning_active = self.get_transition_warning_active(step, ends, warnings)
         countdown = steps_remaining.astype(jnp.float32) / float(
-            self.transition_warning_steps
+            self.transition_countdown_scale
         )
         return jnp.where(warning_active, countdown, 0.0)
 
-    def get_transition_warning_active(self, step: jax.Array, ends=None) -> jax.Array:
+    def get_transition_warning_active(self, step: jax.Array, ends=None, warnings=None) -> jax.Array:
         if self.layout_mode == "episode_random" or self.transition_alert_scope == "time":
             return jnp.array(False)
         if self.transition_alert_scope in ("once", "window"):
             return self.scope_alert_active(step, ends)
         steps_remaining = self.get_steps_until_layout_change(step, ends)
         return (steps_remaining > 0) & (
-            steps_remaining <= self.transition_warning_steps
+            steps_remaining <= self._warning_steps(step, ends, warnings)
         )
 
     def get_layout_change_mask(self, step: jax.Array, ends=None, sequence=None) -> jax.Array:
@@ -564,9 +660,10 @@ class OvercookedV3(OvercookedV3Base):
         )
         return static_change_mask | (recipe_changes & recipe_indicator_mask)
 
-    def get_observation_layout_change_mask(self, step: jax.Array, ends=None, sequence=None) -> jax.Array:
+    def get_observation_layout_change_mask(self, step: jax.Array, ends=None, sequence=None,
+                                           warnings=None) -> jax.Array:
         return self.get_layout_change_mask(step, ends, sequence) & self.get_transition_warning_active(
-            step, ends
+            step, ends, warnings
         )
 
     def _set_transition_awareness(self, state: State) -> State:
@@ -617,10 +714,10 @@ class OvercookedV3(OvercookedV3Base):
         )
         return jnp.concatenate([obs.astype(jnp.float32), preview], axis=-1)
 
-    def _append_default_transition_features(self, obs, step, ends=None, sequence=None):
+    def _append_default_transition_features(self, obs, step, ends=None, sequence=None, warnings=None):
         transition_layers = []
         if self.include_transition_countdown:
-            countdown = self.get_transition_countdown(step, ends)
+            countdown = self.get_transition_countdown(step, ends, warnings)
             countdown_layer = jnp.full(
                 (*obs.shape[:-1], 1), countdown, dtype=jnp.float32
             )
@@ -628,7 +725,7 @@ class OvercookedV3(OvercookedV3Base):
                 self._select_transition_observers(countdown_layer)
             )
         if self.include_layout_change_mask:
-            change_mask = self.get_observation_layout_change_mask(step, ends, sequence).astype(
+            change_mask = self.get_observation_layout_change_mask(step, ends, sequence, warnings).astype(
                 jnp.float32
             )
             change_mask = jnp.broadcast_to(
@@ -642,10 +739,10 @@ class OvercookedV3(OvercookedV3Base):
             return obs
         return jnp.concatenate([obs.astype(jnp.float32), *transition_layers], axis=-1)
 
-    def _append_featurized_transition_features(self, obs, step, ends=None, sequence=None):
+    def _append_featurized_transition_features(self, obs, step, ends=None, sequence=None, warnings=None):
         transition_features = []
         if self.include_transition_countdown:
-            countdown = self.get_transition_countdown(step, ends)
+            countdown = self.get_transition_countdown(step, ends, warnings)
             countdown_feature = jnp.full(
                 (*obs.shape[:-1], 1), countdown, dtype=jnp.float32
             )
@@ -653,7 +750,7 @@ class OvercookedV3(OvercookedV3Base):
                 self._select_transition_observers(countdown_feature)
             )
         if self.include_layout_change_mask:
-            change_mask = self.get_observation_layout_change_mask(step, ends, sequence).astype(
+            change_mask = self.get_observation_layout_change_mask(step, ends, sequence, warnings).astype(
                 jnp.float32
             )
             transition_features.append(
@@ -677,18 +774,18 @@ class OvercookedV3(OvercookedV3Base):
     def get_obs_default(self, state: State):
         obs = super().get_obs_default(state)
         obs = self._append_default_transition_features(
-            obs, state.step, state.schedule_ends, state.phase_sequence
+            obs, state.step, state.schedule_ends, state.phase_sequence, state.warning_steps
         )
         return self._append_default_next_recipe(obs, state)
 
     def get_obs_featurized(self, state: State):
         obs = super().get_obs_featurized(state)
         obs = self._append_featurized_transition_features(
-            obs, state.step, state.schedule_ends, state.phase_sequence
+            obs, state.step, state.schedule_ends, state.phase_sequence, state.warning_steps
         )
         return self._append_featurized_next_recipe(obs, state)
 
-    def reset(self, key: PRNGKeyArray):
+    def reset(self, key: PRNGKeyArray, episode=None):
         if self.layout_mode == "episode_random":
             reset_key, layout_key, randomize_key = jax.random.split(key, 3)
             _, state = super().reset(reset_key)
@@ -717,10 +814,23 @@ class OvercookedV3(OvercookedV3Base):
                 "periodic_schedule": self.periodic_ends,
             }[self.layout_mode]
             ends = sample(schedule_key)
-            sequence = self.sample_pool_sequence(pool_key, ends.shape[0] + 1)
+            if self.pool_episode_plan is not None:
+                sequence, warnings = self._planned_episode(pool_key, episode, ends.shape[0])
+            else:
+                sequence = self.sample_pool_sequence(pool_key, ends.shape[0] + 1)
+                # A key of its own (folded in), so the draws above stay those
+                # of a run without drawn alert lengths.
+                warnings = (
+                    jax.random.randint(
+                        jax.random.fold_in(schedule_key, 1103), ends.shape,
+                        self.transition_warning_range[0], self.transition_warning_range[1] + 1,
+                    ).astype(jnp.int32)
+                    if self.transition_warning_range is not None
+                    else state.warning_steps
+                )
             layout_index = sequence[0]
             state = self._install_phase_kitchen(state, layout_index)
-            state = state.replace(schedule_ends=ends, phase_sequence=sequence)
+            state = state.replace(schedule_ends=ends, phase_sequence=sequence, warning_steps=warnings)
             # The base reset randomised the first map's kitchen; redo it.
             if self.random_reset:
                 state = self._randomize_state(state, randomize_key)
@@ -800,7 +910,9 @@ class OvercookedV3(OvercookedV3Base):
         state = self._set_transition_awareness(state)
         obs = self.get_obs(state)
         steps_until_layout_change = state.steps_until_layout_change
-        transition_countdown = self.get_transition_countdown(state.step, state.schedule_ends)
+        transition_countdown = self.get_transition_countdown(
+            state.step, state.schedule_ends, state.warning_steps
+        )
         static_objects = state.grid[:, :, 0]
         layout_change_tile_count = jnp.sum(state.layout_change_mask)
         wall_tile_count = jnp.sum(static_objects == StaticObject.WALL)
@@ -875,6 +987,24 @@ class OvercookedV3(OvercookedV3Base):
             dones,
             infos,
         )
+
+    def _planned_episode(self, pool_key, episode, ends_length):
+        """The plan's kitchen order and alert lengths for ``episode`` (taken
+        round the plan's 24), on the map the key draws as without a plan."""
+        if episode is None:
+            raise ValueError("pool_episode_plan: reset needs the episode number")
+        map_key, _ = jax.random.split(pool_key)
+        row = jax.random.randint(map_key, (), 0, self.pool_allowed_maps.shape[0])
+        k = jnp.mod(jnp.asarray(episode, dtype=jnp.int32), self.plan_episodes)
+        order = self.plan_sequences[row, k]
+        alerts = self.plan_warnings[k]
+        # Hold the last kitchen past the plan, and give the never-reached end
+        # the last alert length.
+        sequence = jnp.concatenate([order, jnp.repeat(order[-1:], ends_length + 1 - order.shape[0])])
+        warnings = jnp.concatenate([alerts, jnp.repeat(alerts[-1:], ends_length - alerts.shape[0])])
+        if self.transition_warning_range is None:
+            warnings = jnp.zeros((0,), dtype=jnp.int32)
+        return sequence[: ends_length + 1].astype(jnp.int32), warnings[:ends_length].astype(jnp.int32)
 
     def _install_phase_kitchen(self, state: State, layout_index: jax.Array) -> State:
         """Put a phase's untouched kitchen and spawn positions into ``state``."""

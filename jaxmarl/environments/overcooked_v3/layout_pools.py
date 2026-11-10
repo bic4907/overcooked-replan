@@ -22,6 +22,8 @@ training and every evaluation pool of a family share one observation shape.
 The padding lies outside each kitchen's own border and can never be reached.
 """
 
+import itertools
+
 import numpy as np
 
 from jaxmarl.environments.overcooked_v3.common import StaticObject
@@ -441,7 +443,192 @@ def register_loto_pools():
     return tuple(LOTO_POOLS)
 
 
+# The palette sets (10-27, user, ``palette_layout_data``): six kitchens A, one
+# per set, each with its six changed kitchens B-G. One policy trains on all
+# six sets: a set drawn per episode, then A and one of the set's training
+# changes in turn (A-B-A-C..., repeats allowed). Two changes of every set,
+# drawn once with a fixed seed, never appear in training. ``palette_pool``
+# holds each set's four training changes, ``palette_pool_unseen`` the two held
+# out and ``palette_pool_all`` all six, on one padded grid so a policy plays
+# every one. Changes are named "<set>:<letter>".
+# The six sets' kitchens were 7 rows, 7 or 11 wide (10-27, user: pad to fit
+# just these for now); since inversion 2 became 7 x 7 (11-02) every kitchen is
+# 7 x 7 and the padding is gone (user).
+PALETTE_SHAPE = (7, 7)
+PALETTE_RECIPE = (0, 0, 0)
+# 11-03 (user): the palette parts every set's changes itself, B-E for training
+# and F, G (below its line of slashes) for test; the held-out pair is no longer
+# drawn (it was, with seed 1027, from 10-27 to 11-02).
+PALETTE_TRAIN = ("B", "C", "D", "E")
+PALETTE_TEST = ("F", "G")
+
+
+def _palette_unseen():
+    from jaxmarl.environments.overcooked_v3.palette_layout_data import palette_splits
+
+    # 11-06: each set's own test changes (F, G for the six sets of 11-03).
+    return {name: test for name, (_, test) in palette_splits().items()}
+
+
+PALETTE_UNSEEN = _palette_unseen()
+
+# The evaluation plans (11-03, user): fixed kitchen orders, the same in every
+# evaluation, one per episode (24 episodes). "train": A then the four training
+# changes in one of their 24 orders, the second again last (A B C D E B).
+# "train_test": training changes 2nd, 4th and 6th, the 24 ordered picks of
+# three, and the two test changes 3rd and 5th, F before G in half of them
+# (A B F C G D). "test": the test changes only, A F G F G F and A G F G F G in
+# turn. Under a drawn alert length the five alerts of each episode come from
+# PALETTE_PLAN_SEED as well.
+PALETTE_PLANS = ("train", "train_test", "test")
+PALETTE_PLAN_EPISODES = 24
+PALETTE_PLAN_SEED = 1103
+
+
+def palette_plan(plan, train=PALETTE_TRAIN, test=PALETTE_TEST):
+    """The plan's 24 kitchen orders, each six letters, A first. 11-06: a set
+    with three training changes (``train``) runs through its orders in turn
+    until there are 24: train A x y z x y, train_test the 6 orders of x y z
+    each with F before G and G before F, twice."""
+    if len(train) == 3:
+        orders = list(itertools.permutations(train))
+        if plan == "train":
+            return tuple(("A", *order, *order[:2]) for order in orders * 4)
+        if plan == "train_test":
+            f, g = test
+            return tuple(("A", x, t1, y, t2, z) for (x, y, z) in orders for (t1, t2) in ((f, g), (g, f))) * 2
+    orders = list(itertools.permutations(train))
+    if plan == "train":
+        return tuple(("A", *order, order[0]) for order in orders)
+    if plan == "train_test":
+        picks = list(itertools.permutations(train, 3))
+        f_first = np.random.default_rng(PALETTE_PLAN_SEED).permutation(len(picks)) < len(picks) // 2
+        tests = [test if first else test[::-1] for first in f_first]
+        return tuple(("A", x, t1, y, t2, z) for (x, y, z), (t1, t2) in zip(picks, tests))
+    if plan == "test":
+        f, g = test
+        return tuple(("A", f, g, f, g, f) if k % 2 == 0 else ("A", g, f, g, f, g)
+                     for k in range(PALETTE_PLAN_EPISODES))
+    raise ValueError(f"pool_episode_plan must be one of {PALETTE_PLANS}, got {plan!r}")
+
+
+def palette_plan_warnings(low, high, changes=5):
+    """Alert length before each change of the plan's episodes, drawn once from
+    ``low`` .. ``high`` (both included): (24, changes)."""
+    rng = np.random.default_rng(PALETTE_PLAN_SEED + 1)
+    return rng.integers(low, high + 1, size=(PALETTE_PLAN_EPISODES, changes))
+
+
+def _palette_static(rows, where):
+    width = max(len(row) for row in rows)
+    static_objects = np.zeros((len(rows), width), dtype=int)
+    for y, row in enumerate(rows):
+        for x, char in enumerate(row.ljust(width)):
+            static_objects[y, x] = _symbol_code("0" if char == "O" else char)
+    return _padded(static_objects, PALETTE_SHAPE, where)
+
+
+def _palette_starts(static_objects):
+    """Two starting cells of kitchen A: one in each of its two largest rooms,
+    or in a single room the floor cells first and last in reading order."""
+    height, width = static_objects.shape
+    room = -np.ones((height, width), dtype=int)
+    rooms = []
+    for y in range(height):
+        for x in range(width):
+            if static_objects[y, x] != StaticObject.EMPTY or room[y, x] >= 0:
+                continue
+            cells, stack = [], [(x, y)]
+            room[y, x] = len(rooms)
+            while stack:
+                cx, cy = stack.pop()
+                cells.append((cx, cy))
+                for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if (0 <= nx < width and 0 <= ny < height and room[ny, nx] < 0
+                            and static_objects[ny, nx] == StaticObject.EMPTY):
+                        room[ny, nx] = len(rooms)
+                        stack.append((nx, ny))
+            rooms.append(sorted(cells, key=lambda cell: (cell[1], cell[0])))
+    rooms.sort(key=len, reverse=True)
+    if len(rooms) >= 2:
+        return rooms[0][0], rooms[1][0]
+    return rooms[0][0], rooms[0][-1]
+
+
+def build_palette_pool(name, unseen=False):
+    from jaxmarl.environments.overcooked_v3.dynamic_layouts import (
+        DynamicLayoutPhase,
+        DynamicLayoutPool,
+    )
+    from jaxmarl.environments.overcooked_v3.palette_layout_data import palette_grids
+
+    phases, map_names, map_changes = [], [], []
+    for set_name, kitchens in palette_grids().items():
+        kitchen_a = _palette_static(kitchens["A"], f"{set_name} A")
+        starts = _palette_starts(kitchen_a)
+        changes = []
+        for letter, rows in kitchens.items():
+            if (letter != "A" and unseen is not None
+                    and (letter in PALETTE_UNSEEN[set_name]) != unseen):
+                continue
+            static_objects = _palette_static(rows, f"{set_name} {letter}")
+            if letter != "A" and np.array_equal(static_objects, kitchen_a):
+                raise ValueError(f"{name}: {set_name} {letter} does not change the kitchen")
+            # Episodes start in A; a changed kitchen only needs valid starting
+            # cells, so a start a change walls over moves to a free neighbour.
+            phase_starts = starts if letter == "A" else _off_edits(starts, static_objects)
+            layout = Layout(
+                agent_positions=list(phase_starts),
+                static_objects=static_objects,
+                num_ingredients=1,
+                possible_recipes=[list(PALETTE_RECIPE)],
+            )
+            phases.append(DynamicLayoutPhase(
+                layout=layout,
+                agent_positions=phase_starts,
+                steps=75,
+                name=f"{set_name}:{letter}",
+                recipe=PALETTE_RECIPE,
+            ))
+            if letter != "A":
+                changes.append(f"{set_name}:{letter}")
+        map_names.append(set_name)
+        map_changes.append(tuple(changes))
+    return DynamicLayoutPool(
+        phases=tuple(phases),
+        map_names=tuple(map_names),
+        map_transform_names=tuple(map_changes),
+        family="palette",
+    )
+
+
+# palette_pool_all (10-27, user): the six changes of every set, the four
+# trained and the two held out, drawn alike -- play once unseen kitchens are
+# part of the mix, scored beside the training pool.
+PALETTE_POOLS = {"palette_pool": False, "palette_pool_unseen": True, "palette_pool_all": None}
+
+
+def register_palette_pools():
+    """Add the palette pools to ``dynamic_layouts`` after the names already there."""
+    from jaxmarl.environments.overcooked_v3.dynamic_layouts import dynamic_layouts
+
+    for name, unseen in PALETTE_POOLS.items():
+        if name in dynamic_layouts:
+            raise ValueError(f"Layout pool {name!r} would replace an existing layout")
+        dynamic_layouts[name] = build_palette_pool(name, unseen)
+    return tuple(PALETTE_POOLS)
+
+
 __all__ = [
+    "PALETTE_PLANS",
+    "PALETTE_POOLS",
+    "PALETTE_TEST",
+    "PALETTE_TRAIN",
+    "palette_plan",
+    "palette_plan_warnings",
+    "PALETTE_UNSEEN",
+    "build_palette_pool",
+    "register_palette_pools",
     "FAMILY_RECIPES",
     "FAMILY_SHAPES",
     "LAYOUT_POOLS",

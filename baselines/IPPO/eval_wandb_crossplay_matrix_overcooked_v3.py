@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import gzip
 import json
 import logging
 import os
@@ -271,7 +272,15 @@ def parse_args(argv=None):
         ),
     )
     add_adaptation_metric_args(parser)
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    # Policies trained on one map of a pool (11-02: one run per map set) are
+    # scored on that map: --source-config ENV_KWARGS.pool_maps=X alone also
+    # narrows the evaluation pool to X, also next to other overrides (ABBBBB:
+    # pool_original_first_only=true) unless they name pool_maps themselves.
+    pool_maps = parse_source_config(args.source_config).get("ENV_KWARGS.pool_maps")
+    if pool_maps is not None and "pool_maps=" not in (args.env_override or ""):
+        args.env_override = ",".join(filter(None, (args.env_override, f"pool_maps={pool_maps}")))
+    return args
 
 
 def parse_source_config(items):
@@ -663,7 +672,33 @@ def evaluation_run_name(args):
     )
     name = f"xp-{algorithm_label}-{args.layout}"
     observer = getattr(args, "transition_observer", None)
-    return f"{name}-observer-{observer}" if observer else name
+    if observer:
+        name = f"{name}-observer-{observer}"
+    # Runs of one sweep that differ only by --env-override (e.g. one per map
+    # of a pool, pool_maps=outage_0) would otherwise share one name.
+    override = env_override_label(getattr(args, "env_override", None))
+    return f"{name}-{override}" if override else name
+
+
+#: Short run-name forms of the env options sweeps override; a pool's map or
+#: change goes in as its bare name, anything else as key=value.
+_OVERRIDE_PREFIXES = {
+    "pool_maps": "",
+    "pool_transforms": "",
+    "schedule_honeymoon_steps": "hm",
+    "schedule_change_prob": "p",
+}
+
+
+def env_override_label(value):
+    """'pool_maps=outage_0' -> 'outage_0'; 'schedule_honeymoon_steps=50,
+    schedule_change_prob=0.02' -> 'hm50-p0.02'."""
+    if not value:
+        return ""
+    return "-".join(
+        f"{_OVERRIDE_PREFIXES[key]}{item}" if key in _OVERRIDE_PREFIXES else f"{key}={item}"
+        for key, item in parse_env_override(value).items()
+    )
 
 
 def resolve_run_paths(args, timestamp, process_id):
@@ -725,16 +760,45 @@ def write_reproducibility_bundle(output_dir, args, run_name, artifact_dir):
         shutil.copy2(sweep_path, source_dir / sweep_path.name)
 
 
+#: Per-step rewards of every episode, mostly zeros: ~117 MB of JSON per copy
+#: on a ten-seed palette run, under 1 MB gzipped.
+_GZIP_ABOVE_BYTES = 1_000_000
+
+
+def _is_resume_cache(path, output_dir):
+    """pair_cache.json and worker_*_results.json repeat agent_reward_episodes.json."""
+    if path.parent != output_dir:
+        return False
+    return path.name == "pair_cache.json" or re.fullmatch(
+        r"worker_\d+_results\.json", path.name
+    ) is not None
+
+
 def add_run_outputs_to_artifact(result_artifact, output_dir, artifact_dir):
-    """Upload results without duplicating checkpoints or W&B's local run cache."""
+    """Upload results without duplicating checkpoints or W&B's local run cache.
+
+    The resume caches are left out (their records are in
+    agent_reward_episodes.json and pair_results.json), and any other file over
+    1 MB goes up gzipped as <name>.gz.
+    """
     excluded_roots = (artifact_dir.resolve(), (output_dir / "wandb").resolve())
     for path in sorted(output_dir.rglob("*")):
         resolved_path = path.resolve()
-        if not path.is_file() or any(
-            resolved_path.is_relative_to(root) for root in excluded_roots
+        if (
+            not path.is_file()
+            or path.suffix == ".gz"
+            or any(resolved_path.is_relative_to(root) for root in excluded_roots)
+            or _is_resume_cache(path, output_dir)
         ):
             continue
-        result_artifact.add_file(str(path), name=str(path.relative_to(output_dir)))
+        name = str(path.relative_to(output_dir))
+        if path.stat().st_size > _GZIP_ABOVE_BYTES:
+            compressed = path.with_name(path.name + ".gz")
+            with open(path, "rb") as source, gzip.open(compressed, "wb") as target:
+                shutil.copyfileobj(source, target)
+            result_artifact.add_file(str(compressed), name=name + ".gz")
+            continue
+        result_artifact.add_file(str(path), name=name)
 
 
 def _save_heatmap(matrix, labels, title, path):

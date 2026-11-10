@@ -8,6 +8,8 @@ BASE_IMAGE="${BASE_IMAGE:-python:3.12-slim-bookworm}"
 UV_VERSION="${UV_VERSION:-0.9.7}"
 DOCKER_SHM_SIZE="${DOCKER_SHM_SIZE:-16g}"
 DOCKER_GPUS="${DOCKER_GPUS:-all}"
+# Rootless Docker (aica): DOCKER_USER=0:0, since root in the container is the host user
+# there and any other uid cannot write the mounted project.
 REBUILD_IMAGE="${REBUILD_IMAGE:-0}"
 REINSTALL_PROJECT="${REINSTALL_PROJECT:-0}"
 ENV_FILE="${ENV_FILE:-${PROJECT_DIR}/.env}"
@@ -31,7 +33,7 @@ fi
 docker_args=(
     --rm
     --init
-    --user "$(id -u):$(id -g)"
+    --user "${DOCKER_USER:-$(id -u):$(id -g)}"
     --volume /etc/passwd:/etc/passwd:ro
     --volume /etc/group:/etc/group:ro
     --env HOME=/tmp
@@ -57,10 +59,14 @@ if [[ -t 0 && -t 1 ]]; then
 fi
 
 if [[ "${DOCKER_GPUS}" != "none" ]]; then
-    if command -v nvidia-smi >/dev/null 2>&1; then
-        docker_args+=(--gpus "${DOCKER_GPUS}")
-    else
+    if ! command -v nvidia-smi >/dev/null 2>&1; then
         echo "Warning: nvidia-smi was not found; running without GPU access." >&2
+    elif [[ "${DOCKER_GPU_RUNTIME:-}" == "nvidia" ]]; then
+        # Rootless Docker (aica) cannot set the device cgroup that --gpus needs;
+        # the nvidia runtime selects the GPUs from NVIDIA_VISIBLE_DEVICES instead.
+        docker_args+=(--runtime=nvidia --env "NVIDIA_VISIBLE_DEVICES=${DOCKER_GPUS#device=}")
+    else
+        docker_args+=(--gpus "${DOCKER_GPUS}")
     fi
 fi
 

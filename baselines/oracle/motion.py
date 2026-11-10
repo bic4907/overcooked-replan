@@ -22,6 +22,11 @@ class Motion:
         self.horizon = horizon
         self.detour = detour
         self.hysteresis = hysteresis
+        # option ``unblock`` (palette, 10-28): when nobody can get by because an idle cook
+        # stands on the other's only way (a one-wide dead end), the idle one walks off the
+        # way and the other steps aside to let it out (0: both stand, as before)
+        self.unblock = 0
+        self.turn_first = 0
         self._field_cache = {}
 
     def field(self, ph, goals):
@@ -190,6 +195,16 @@ class Motion:
             options = [o for o in options if o[1] == priority]
         if not options:
             return acts
+        if self.turn_first:
+            # option turn_first (11-06, found on a map test kitchen A: a cook holding a dish one turn from the window it stands at was
+            # walked eight steps round by the partner coming for the pot): a cook that only has to turn where it
+            # stands goes first, if the other can keep clear
+            for i in (0, 1):
+                if active[i] and fields[i][poses[i]] <= 1 and any(g // 4 == cells[i] for g in goals[i]):
+                    first = [o for o in options if o[1] == i and o[0] < INF]
+                    if first:
+                        self.prev_first = i
+                        return first[0][2]
         options.sort(key=lambda x: x[0])
         best = options[0]
         prev = getattr(self, "prev_first", None)
@@ -199,6 +214,10 @@ class Motion:
                 break
         self.prev_first = best[1]
         if best[0] >= INF:
+            if self.unblock:
+                alt = self._unblock(ph, poses, goals, fields, active, acts)
+                if alt is not None:
+                    return alt
             # nobody can get by: each waits for the other to move off
             out = list(acts)
             for i in range(2):
@@ -242,6 +261,31 @@ class Motion:
         if first is None:
             return A_STAY, best[1][0]
         return self._first_action(ph, s0, first), best[1][0]
+
+    def _unblock(self, ph, poses, goals, fields, active, acts):
+        """Option ``unblock``: an idle cook Q on active cook P's way walks to the nearest pose
+        off P's shortest path (through P's cell if it must), and P keeps clear of that walk."""
+        for P in (0, 1):
+            Q = 1 - P
+            if not active[P] or active[Q] or acts[Q] == A_INTERACT:
+                continue
+            trajP = self._greedy_path(ph, poses[P], fields[P], self.horizon)
+            bad = {t // 4 for t in trajP}
+            if poses[Q] // 4 not in bad:
+                continue
+            targets = frozenset(s for s in range(ph.S) if ph.floor[s // 4] and s // 4 not in bad)
+            if not targets:
+                continue
+            fQ = self.field(ph, targets)
+            if fQ[poses[Q]] >= INF:
+                continue
+            trajQ = self._greedy_path(ph, poses[Q], fQ, self.horizon)
+            o = list(acts)
+            o[Q] = self._first_action(ph, poses[Q], trajQ[1])
+            o[P], cost = self._space_time(ph, poses[P], fields[P], trajQ)
+            if cost < INF:
+                return o
+        return None
 
     def _away(self, ph, trajP):
         bad = {t // 4 for t in trajP}

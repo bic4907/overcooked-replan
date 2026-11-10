@@ -48,8 +48,17 @@ def count(obj: int) -> int:
     return total
 
 
+_COUNTS = {}
+
+
 def counts(obj: int, n: int = 3):
-    return tuple((obj >> (2 + 2 * i)) & 3 for i in range(n))
+    # memoized (11-03, speed): the planners call it ~10^6 times per episode on a few dozen values
+    key = (obj, n)
+    out = _COUNTS.get(key)
+    if out is None:
+        obj = int(obj)
+        out = _COUNTS[key] = tuple((obj >> (2 + 2 * i)) & 3 for i in range(n))
+    return out
 
 
 def is_ingredient(obj: int) -> bool:

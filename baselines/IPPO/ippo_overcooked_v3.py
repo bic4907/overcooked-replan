@@ -1,4 +1,5 @@
 import functools
+import json
 import os
 import tempfile
 import time
@@ -174,6 +175,10 @@ def _wandb_metadata(config):
     architecture = _architecture(config)
     layout_name = config["ENV_KWARGS"]["layout"]
     condition = layout_name
+    # 11-06 (user): no two runs of a project share a name -- a pool run names the maps it trains on.
+    pool_maps = config["ENV_KWARGS"].get("pool_maps")
+    if pool_maps:
+        condition = f"{layout_name}_{pool_maps if isinstance(pool_maps, str) else '+'.join(map(str, pool_maps))}"
     experiment = config.get("EXPERIMENT", "overcooked_v3")
     tags = list(config.get("WANDB_TAGS") or [])
     tags.extend([algorithm, architecture.upper(), "OvercookedV3", experiment])
@@ -625,13 +630,33 @@ def make_train(config):
     if checkpoint_interval < 0:
         raise ValueError("CHECKPOINT_INTERVAL must be greater than or equal to 0")
     checkpoint_updates = _checkpoint_update_steps(config)
-    checkpoint_enabled = bool(checkpoint_interval or checkpoint_updates) and (
-        config.get("SAVES_DIR") is not None
-    )
+    # FCP as Strouse et al. (2021) keeps each partner at initialization, at the
+    # end, and where it first reached half its final reward: the untrained
+    # policy is saved as update 0, and every checkpoint (the final one too)
+    # gets a .json beside it with the sparse episode return at that update.
+    checkpoint_init = bool(config.get("CHECKPOINT_INIT", False))
+    checkpoint_returns = bool(config.get("CHECKPOINT_RETURNS", False))
+    checkpoint_enabled = bool(
+        checkpoint_interval or checkpoint_updates or checkpoint_init
+    ) and (config.get("SAVES_DIR") is not None)
     if checkpoint_enabled:
         experiment_name, save_dir = _checkpoint_metadata(config)
 
-        def save_intermediate_checkpoint(params, update_step, seed_index):
+        def write_checkpoint_return(checkpoint_path, update, episode_return):
+            episode_return = float(episode_return)
+            record = {
+                "update": update,
+                "num_updates": int(config["NUM_UPDATES"]),
+                "sparse_episode_return": (
+                    None if np.isnan(episode_return) else episode_return
+                ),
+            }
+            with open(os.path.splitext(checkpoint_path)[0] + ".json", "w") as file:
+                json.dump(record, file)
+
+        def save_intermediate_checkpoint(
+            params, update_step, seed_index, episode_return
+        ):
             from jaxmarl.wrappers.baselines import save_params
 
             update = int(update_step)
@@ -642,9 +667,23 @@ def make_train(config):
                 f"vmap{vmap_index}_update{update:06d}.safetensors",
             )
             save_params(params, checkpoint_path)
+            if checkpoint_returns:
+                write_checkpoint_return(checkpoint_path, update, episode_return)
             print(
                 f"[{_timestamp()}] Saved intermediate checkpoint: {checkpoint_path}",
                 flush=True,
+            )
+
+        def record_final_return(seed_index, episode_return):
+            # The final checkpoint itself is written after training; its
+            # return is only known here, at the last update.
+            checkpoint_path = os.path.join(
+                save_dir,
+                f"{checkpoint_prefix}_{experiment_name}_seed{config['SEED']}_"
+                f"vmap{int(seed_index)}.safetensors",
+            )
+            write_checkpoint_return(
+                checkpoint_path, int(config["NUM_UPDATES"]), episode_return
             )
 
     env = LogWrapper(env, replace_info=False)
@@ -720,6 +759,15 @@ def make_train(config):
             params=network_params,
             tx=tx,
         )
+        if checkpoint_enabled and checkpoint_init:
+            jax.debug.callback(
+                save_intermediate_checkpoint,
+                network_params,
+                jnp.int32(0),
+                seed_index,
+                jnp.float32(jnp.nan),
+                ordered=True,
+            )
 
         # INIT ENV
         rng, _rng = jax.random.split(rng)
@@ -1081,6 +1129,7 @@ def make_train(config):
                         train_state.params,
                         update_step,
                         seed_index,
+                        metric["returned_episode_returns"],
                         ordered=True,
                     )
                     return jnp.int32(0)
@@ -1091,6 +1140,24 @@ def make_train(config):
                     lambda _: jnp.int32(0),
                     operand=None,
                 )
+
+                if checkpoint_returns:
+
+                    def final_return_branch(_):
+                        jax.debug.callback(
+                            record_final_return,
+                            seed_index,
+                            metric["returned_episode_returns"],
+                            ordered=True,
+                        )
+                        return jnp.int32(0)
+
+                    jax.lax.cond(
+                        update_step == config["NUM_UPDATES"],
+                        final_return_branch,
+                        lambda _: jnp.int32(0),
+                        operand=None,
+                    )
 
             runner_state = (
                 train_state,

@@ -182,6 +182,13 @@ class Kitchen:
             k = 0 if n0 > n1 else 1
             self.split_phase = k
             self.zone = list(self.phase[k].room)  # per cell index, -1 off its floor
+        if getattr(sim, "zone_next", False) and n0 >= 2 and n1 >= 2 \
+                and list(self.phase[0].room) != list(self.phase[1].room):
+            # option zones_split (palette, first-only schedule, 10-29): a pair (X, Y) of two
+            # kitchens that both divide the floor (built in X from the change mask): the zones
+            # are Y's rooms, where each cook has to be when the kitchen changes
+            self.split_phase = 1
+            self.zone = list(self.phase[1].room)
         # distance from every pose (in each phase) to the nearest pose of each zone
         self.to_zone = None
         if self.zone is not None:
@@ -269,6 +276,38 @@ class Kitchen:
                         cells.append((d_next, c))
                 cells.sort()
             self.park_cells.append([c for _, c in cells])
+
+        # Palette options (10-28; read only by the options ``ing_stock`` and ``bank``):
+        # ingredient stock -- counters that stay counters into a phase without a pile of some
+        # ingredient this phase has, nearest that phase's pots first (``ing_stock_kinds``: those
+        # kinds); bank cells -- when this phase has no window and the next one has, counters that
+        # keep their item into it, nearest its windows first (where dishes wait for it).
+        self.ing_stock_cells, self.ing_stock_kinds, self.bank_cells = [], [], []
+        for k in range(2):
+            ph, nxt = self.phase[k], self.phase[1 - k]
+            kinds = sorted(kd for kd in ph.piles if kd not in nxt.piles)
+            cells = []
+            if kinds:
+                pot_poses = [s for c in nxt.pots for s in nxt.spots[c]]
+                for c in ph.counters:
+                    if c not in nxt.spots or nxt.static[c[1], c[0]] != WALL:
+                        continue
+                    d = min(min(nxt.D[a, b] for b in nxt.spots[c]) for a in pot_poses) if pot_poses else INF
+                    if d < INF:
+                        cells.append((d, c))
+                cells.sort()
+            self.ing_stock_kinds.append(kinds)
+            self.ing_stock_cells.append([c for _, c in cells])
+            cells = []
+            if not ph.goals and nxt.goals:
+                for c in ph.counters:
+                    if c not in nxt.spots or nxt.static[c[1], c[0]] != WALL:
+                        continue
+                    d = min(min(nxt.cost_to[g][s] for g in nxt.goals) for s in nxt.spots[c])
+                    if d < INF:
+                        cells.append((d, c))
+                cells.sort()
+            self.bank_cells.append([c for _, c in cells])
 
     def add_door_handoffs(self):
         """Count the door counters as hand-over counters (option ``door_relay``)."""

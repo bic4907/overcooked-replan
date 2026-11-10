@@ -415,3 +415,6 @@ layout_pools.register_layout_pools()
 
 # The leave-one-transform-out pools of 10-23 (layout_pools), after those.
 layout_pools.register_loto_pools()
+
+# The palette sets of 10-27 (layout_pools, palette_layout_data), after those.
+layout_pools.register_palette_pools()

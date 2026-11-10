@@ -1,37 +1,39 @@
 from pathlib import Path
 
+import pytest
 import yaml
 from wandb.sdk.launch.sweeps.utils import create_sweep_command_args
 
+from jaxmarl.environments.overcooked_v3.dynamic_layouts import (
+    SELECTED_BENCHMARK_LAYOUT_NAMES,
+)
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-TRAIN_SWEEP = PROJECT_ROOT / "experiment/self_play/train.yaml"
-CROSSPLAY_SWEEP = PROJECT_ROOT / "experiment/self_play/eval.yaml"
+# The self-play sweeps of the selected six (experiment/self_play until 09-21).
+SWEEP_DIRS = ("ippo-cnn", "ippo-rnn")
 
 
 def load_yaml(path):
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def test_crossplay_sweep_contains_all_selected_training_maps():
-    training = load_yaml(TRAIN_SWEEP)
-    crossplay = load_yaml(CROSSPLAY_SWEEP)
+@pytest.mark.parametrize("sweep_dir", SWEEP_DIRS)
+def test_crossplay_sweep_contains_all_selected_training_maps(sweep_dir):
+    training = load_yaml(PROJECT_ROOT / "experiment" / sweep_dir / "train.yaml")
+    crossplay = load_yaml(PROJECT_ROOT / "experiment" / sweep_dir / "eval.yaml")
 
     training_maps = training["parameters"]["scenario"]["values"]
     crossplay_maps = crossplay["parameters"]["layout"]["values"]
 
-    expected_maps = [
-        f"{family}_{variant}"
-        for family in ("split", "outage", "recipe_switch", "distance_switch")
-        for variant in range(1)
-    ]
-
-    assert training_maps == expected_maps
+    assert training_maps == list(SELECTED_BENCHMARK_LAYOUT_NAMES)
     assert crossplay_maps == training_maps
-    assert len(set(crossplay_maps)) == 4
+    train_project = training["parameters"]["PROJECT"]["value"]
+    assert f"cilab-overcooked/{train_project}" in crossplay["command"]
 
 
-def test_crossplay_sweep_renders_argparse_compatible_flags():
-    sweep = load_yaml(CROSSPLAY_SWEEP)
+@pytest.mark.parametrize("sweep_dir", SWEEP_DIRS)
+def test_crossplay_sweep_renders_argparse_compatible_flags(sweep_dir):
+    sweep = load_yaml(PROJECT_ROOT / "experiment" / sweep_dir / "eval.yaml")
     assigned = {
         name: {"value": values.get("value", values.get("values", [None])[0])}
         for name, values in sweep["parameters"].items()

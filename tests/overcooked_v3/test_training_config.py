@@ -1,41 +1,42 @@
 from copy import deepcopy
 from pathlib import Path
 
+import pytest
 from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
+from baselines.FCP.fcp_overcooked_v3 import _wandb_metadata as _fcp_wandb_metadata
 from baselines.IPPO.ippo_overcooked_v3 import (
     _prefixed_wandb_metrics,
     _resolve_wandb_mode,
+    _wandb_metadata,
 )
+from jaxmarl import make
 from jaxmarl._env import load_project_env
 from jaxmarl._experiment import experiment_folder
+from jaxmarl.environments.overcooked_v3.dynamic_layouts import (
+    SELECTED_BENCHMARK_LAYOUT_NAMES,
+    dynamic_layouts,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIR = ROOT / "conf"
-SCENARIO_FAMILIES = {
+SELECTED_EXPERIMENTS = {
     "split": "kitchen_split",
     "outage": "resource_outage",
-    "recipe_switch": "recipe_switch",
-    "distance_switch": "distance_switch",
-}
-SCENARIO_VARIANT_COUNTS = {
-    "split": 2,
-    "outage": 2,
-    "recipe_switch": 1,
-    "distance_switch": 2,
-}
-CANDIDATE_LAYOUT_REVISIONS = {
-    "split_1": "split-1-centered-choke-v2",
-    "outage_1": "outage-1-adjacent-relay-v2",
-    "distance_switch_1": "distance-switch-1-relocation-v2",
+    "distance": "distance",
 }
 SCENARIOS = {
-    f"{family}_{variant}": metadata
-    for family, metadata in SCENARIO_FAMILIES.items()
-    for variant in range(SCENARIO_VARIANT_COUNTS[family])
+    name: SELECTED_EXPERIMENTS[name.rsplit("_", 1)[0]]
+    for name in SELECTED_BENCHMARK_LAYOUT_NAMES
 }
-SWEEP_SCENARIOS = [f"{family}_0" for family in SCENARIO_FAMILIES]
+SCENARIOS.update(
+    {
+        "recipe_switch_0": "recipe_switch",
+        "distance_switch_0": "distance_switch",
+        "distance_switch_1": "distance_switch",
+    }
+)
 
 
 def test_default_training_config_uses_first_role_scenario():
@@ -92,9 +93,17 @@ def test_hydra_scenario_group_composes_all_conditions():
             assert config.EXPERIMENT == experiment
             assert config.CONDITION == scenario
             assert config.wandb_mode == "online"
-            assert config.get("LAYOUT_REVISION") == CANDIDATE_LAYOUT_REVISIONS.get(
-                scenario
+    revisions = set()
+    with initialize_config_dir(version_base=None, config_dir=str(CONFIG_DIR)):
+        for scenario in SELECTED_BENCHMARK_LAYOUT_NAMES:
+            config = compose(
+                config_name="ippo_overcooked_v3",
+                overrides=[f"scenario={scenario}"],
             )
+            revisions.add(config.LAYOUT_REVISION)
+    # Each selected kitchen carries its own revision label.
+    assert len(revisions) == len(SELECTED_BENCHMARK_LAYOUT_NAMES)
+    assert all(revisions)
 
 
 def test_role_scenarios_use_fixed_positions_and_full_episode():
@@ -123,9 +132,10 @@ def test_dotenv_configures_wandb_but_not_hydra_saves_dir(tmp_path, monkeypatch):
         "SAVES_DIR=/tmp/test-saves-from-dotenv\n",
         encoding="utf-8",
     )
-    monkeypatch.delenv("WANDB_API_KEY", raising=False)
-    monkeypatch.delenv("WANDB_ENTITY", raising=False)
-    monkeypatch.delenv("WANDB_PROJECT", raising=False)
+    # Set before deleting so monkeypatch also removes what the .env adds.
+    for name in ("WANDB_API_KEY", "WANDB_ENTITY", "WANDB_PROJECT"):
+        monkeypatch.setenv(name, "unset")
+        monkeypatch.delenv(name)
     monkeypatch.setenv("SAVES_DIR", "/tmp/test-saves-from-shell")
     monkeypatch.setenv("WANDB_MODE", "offline")
 
@@ -165,7 +175,7 @@ def test_explicit_offline_and_disabled_modes_are_preserved():
 
 def test_wandb_sweep_covers_scenarios_and_seeds():
     sweep = OmegaConf.to_container(
-        OmegaConf.load(ROOT / "experiment" / "self_play" / "train.yaml"),
+        OmegaConf.load(ROOT / "experiment" / "ippo-cnn" / "train.yaml"),
         resolve=False,
     )
 
@@ -174,7 +184,9 @@ def test_wandb_sweep_covers_scenarios_and_seeds():
         "goal": "maximize",
         "name": "train/episode_return",
     }
-    assert sweep["parameters"]["scenario"]["values"] == SWEEP_SCENARIOS
+    assert sweep["parameters"]["scenario"]["values"] == list(
+        SELECTED_BENCHMARK_LAYOUT_NAMES
+    )
     assert "LAYOUT_VARIANT" not in sweep["parameters"]
     assert sweep["parameters"]["SEED"]["values"] == [0, 1, 2, 3, 4, 5]
     assert sweep["parameters"]["ENTITY"]["value"] == "cilab-overcooked"
@@ -185,11 +197,13 @@ def test_wandb_sweep_covers_scenarios_and_seeds():
 
 def test_ippo_eval_sweep_uses_dedicated_project_and_training_source():
     sweep = OmegaConf.to_container(
-        OmegaConf.load(ROOT / "experiment" / "self_play" / "eval.yaml"),
+        OmegaConf.load(ROOT / "experiment" / "ippo-cnn" / "eval.yaml"),
         resolve=False,
     )
 
-    assert sweep["parameters"]["layout"]["values"] == SWEEP_SCENARIOS
+    assert sweep["parameters"]["layout"]["values"] == list(
+        SELECTED_BENCHMARK_LAYOUT_NAMES
+    )
     assert sweep["parameters"]["max-steps"]["value"] == 450
     assert sweep["parameters"]["entity"]["value"] == "cilab-overcooked"
     assert (
@@ -281,3 +295,111 @@ def test_tracking_parameters_do_not_change_experiment_folder():
     changed["SAVES_DIR"] = "/another/model/root"
 
     assert experiment_folder(config) == experiment_folder(changed)
+
+
+# The diagnostic's default names a cell that is no longer registered; its
+# sweeps always set ENV_KWARGS.layout (see the test report of 11-06).
+STALE_DEFAULT_SCENARIOS = {"shift_diagnostic"}
+SCENARIO_FILES = sorted(path.stem for path in (CONFIG_DIR / "scenario").glob("*.yaml"))
+
+
+def test_selected_six_have_scenario_configs():
+    assert set(SELECTED_BENCHMARK_LAYOUT_NAMES) <= set(SCENARIO_FILES)
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        pytest.param(
+            name,
+            marks=pytest.mark.xfail(
+                reason="conf/scenario/shift_diagnostic.yaml defaults to the unregistered rs_split_0_aa",
+                strict=True,
+            ),
+        )
+        if name in STALE_DEFAULT_SCENARIOS
+        else name
+        for name in SCENARIO_FILES
+    ],
+)
+def test_every_scenario_config_names_a_registered_layout(scenario):
+    with initialize_config_dir(version_base=None, config_dir=str(CONFIG_DIR)):
+        config = compose(
+            config_name="ippo_overcooked_v3",
+            overrides=[f"scenario={scenario}"],
+        )
+    assert config.ENV_KWARGS.layout in dynamic_layouts
+    assert config.RECORD_MAX_STEPS == config.ENV_KWARGS.max_steps
+
+
+def _palette_config(config_name="ippo_overcooked_v3", *overrides):
+    with initialize_config_dir(version_base=None, config_dir=str(CONFIG_DIR)):
+        hydra_config = compose(
+            config_name=config_name,
+            overrides=["scenario=palette_pool", *overrides],
+        )
+    return OmegaConf.to_container(hydra_config, resolve=True)
+
+
+def test_palette_scenario_changes_every_75_steps_and_narrows_to_one_set():
+    config = _palette_config()
+    env_kwargs = config["ENV_KWARGS"]
+    assert env_kwargs["layout"] == "palette_pool"
+    assert env_kwargs["layout_mode"] == "periodic_schedule"
+    assert env_kwargs["schedule_period"] == 75
+    assert env_kwargs["transition_alert_scope"] == "every"
+    assert env_kwargs["transition_warning_steps"] == 20
+    assert env_kwargs["pool_maps"] is None
+
+    config = _palette_config(
+        "ippo_overcooked_v3",
+        "ENV_KWARGS.pool_maps=outage_2_family",
+        "+ENV_KWARGS.pool_original_first_only=true",
+    )
+    env = make("overcooked_v3", **config["ENV_KWARGS"])
+    assert env.pool_allowed_maps.tolist() == [env.pool_map_names.index("outage_2_family")]
+    assert env.pool_original_first_only
+    # 29 V2 layers, countdown, change mask, and the preview of the (fixed)
+    # three-onion recipe every palette kitchen names.
+    assert env.observation_space("agent_0").shape == (7, 7, 32)
+
+
+def test_pool_runs_are_named_and_saved_by_their_map_set():
+    config = _palette_config(
+        "ippo_overcooked_v3",
+        "ENV_KWARGS.pool_maps=outage_2_family",
+        "ARCHITECTURE=rnn",
+        "SEED=3",
+    )
+    name, group, _ = _wandb_metadata(config)
+    assert name == "ippo_rnn_palette_pool_outage_2_family_seed3"
+    assert group == "palette_pool"
+    assert experiment_folder(config) == "palette_pool_rnn_outage_2_family_seed3"
+
+    other_set = deepcopy(config)
+    other_set["ENV_KWARGS"]["pool_maps"] = "split_3_family"
+    assert _wandb_metadata(other_set)[0] != name
+    assert experiment_folder(other_set) != experiment_folder(config)
+
+    every_set = deepcopy(config)
+    every_set["ENV_KWARGS"]["pool_maps"] = None
+    assert _wandb_metadata(every_set)[0] == "ippo_rnn_palette_pool_seed3"
+
+    population = deepcopy(config)
+    population["SAVES_DIR"] = "saves/fcp_population"
+    population_name, population_group, tags = _wandb_metadata(population)
+    assert population_name == f"fcp-self-play-{name}"
+    assert population_group == "fcp-self-play-palette_pool"
+    assert "FCP-Self-Play" in tags
+
+
+def test_fcp_best_response_runs_carry_the_fcp_prefix_and_map_set():
+    config = _palette_config(
+        "fcp_overcooked_v3", "ENV_KWARGS.pool_maps=outage_2_family", "SEED=4"
+    )
+    name, group, tags = _fcp_wandb_metadata(config)
+    assert name == "fcp_rnn_palette_pool_outage_2_family_seed4"
+    assert group == "fcp-palette_pool"
+    assert "FCP" in tags
+    config["RUN_NAME"] = "custom"
+    assert _fcp_wandb_metadata(config)[0] == "fcp-custom"

@@ -67,9 +67,10 @@ class GreedyCook(Oracle):
 
     # -- the partner, from what can be seen -------------------------------------
 
-    def predict_partner(self, obs, ph, root):
-        """The partner's likely next interaction (a Task), or None."""
-        j = 1 - self.seat
+    def predict_partner(self, obs, ph, root, j=None):
+        """The partner's likely next interaction (a Task), or None. (``j``: whose; default
+        the partner -- option ``infer`` also asks it about this cook, from the partner's side.)"""
+        j = 1 - self.seat if j is None else j
         pose, held = root.cooks[j][0], root.cooks[j][1]
         t0 = obs.step
         cost_to, best_spot = ph.cost_to, ph.best_spot
@@ -104,6 +105,77 @@ class GreedyCook(Oracle):
         d, c, kind, at = best
         return Task(c, kind, best_spot[c][pose], at, held)
 
+    def infer_partner(self, obs, ph, allowed, legacy, extra, stock):
+        """Option ``infer`` (palette, 10-29): an empty-handed partner's next task, inferred by
+        running this cook's own planner from the partner's side -- as the partner's GreedyCook
+        sees the kitchen -- and taking the partner's first task. ``infer`` = k is the level:
+        at level 1 the partner is taken to predict this cook only from what it holds; at level
+        k it is taken to predict this cook at level k - 1 (round 9). Only the observed state
+        goes in; no seat or role rule."""
+        level = int(self.opts.get("infer", 1))
+        return self._first_task(obs, ph, 1 - self.seat, level, (allowed, legacy, extra, stock))
+
+    def _first_task(self, obs, ph, who, level, ctx):
+        """``who``'s first task (or None) when it plans for itself with the other cook in its
+        model as predicted at ``level - 1`` (held item only at level 1); kept only if ``who``
+        gets to that station strictly before the other could (else neither would do it)."""
+        allowed, legacy, extra, stock = ctx
+        other = 1 - who
+        pl = self.planner
+        r2 = self.root(obs, ph)
+        guess = self.predict_partner(obs, ph, r2, j=other)
+        if guess is None and level > 1 and obs.inv[other] == 0:
+            guess = self._first_task(obs, ph, other, level - 1, ctx)
+        pl.set_context(obs.recipe, ph, extra, legacy, None, stock, self.next_recipe, self.compat_risk, self.park)
+        pl.now = obs.step
+        if guess is not None:
+            pl.apply(r2, other, guess, obs.recipe, obs.step, pl.potential(r2, obs.recipe))
+        r2.cooks[other][2] = GONE
+        r2.cooks[other][3] = GONE
+        r2.score = 0.0
+        b = pl.plan(r2, obs.recipe, ph, obs.step, keep=None, legacy_dish=legacy, allowed=allowed,
+                    extra_plates=extra, stock_cells=stock, next_recipe=self.next_recipe,
+                    compat_risk=self.compat_risk, park_cells=self.park)
+        t = b.first[who]
+        if t is None or t.kind == "wait" or t.cell is None:
+            return None
+        # left to ``who`` only if it gets there strictly first: two cooks that each defer to
+        # the other would both stand still (seen: 0 points), and ties are no one's
+        d = ph.cost_to[t.cell][self.root_pose(obs, ph, other)] if t.cell in ph.cost_to else 1000
+        if d < 1000 and obs.step + d <= t.at:
+            return None
+        return t
+
+    @staticmethod
+    def root_pose(obs, ph, i):
+        return ph.pose(obs.pos[i][0], obs.pos[i][1], obs.dir[i])
+
+    def claimed(self, obs, ph, root, allowed):
+        """Option ``claim`` (palette, 10-28): an empty-handed partner is predicted to take the
+        item on a counter that both can reach, that it has a use for (the planner's ``can_use``
+        from where it stands) and that it is strictly nearer to -- so the two do not both walk
+        to the one staged onion or plate. Read off positions and the grid only."""
+        me, j = self.seat, 1 - self.seat
+        pose, mine = root.cooks[j][0], root.cooks[me][0]
+        cost_to, best_spot = ph.cost_to, ph.best_spot
+        pl = self.planner
+        pl.allowed = allowed
+        best = None
+        for c, (it, avail) in root.counters.items():
+            if not it or c not in cost_to:
+                continue
+            d, dm = cost_to[c][pose], cost_to[c][mine]
+            if d >= 1000 or dm >= 1000 or d >= dm:
+                continue
+            if not (it == PLATE or is_ingredient(it)) or not pl.can_use(root, j, it, ph):
+                continue
+            if best is None or d < best[0]:
+                best = (d, c, it)
+        if best is None:
+            return None
+        d, c, it = best
+        return Task(c, "pick_counter", best_spot[c][pose], max(obs.step + d, root.counters[c][1]), it)
+
     # -- acting ---------------------------------------------------------------
 
     def act(self, obs):
@@ -134,8 +206,17 @@ class GreedyCook(Oracle):
         pl = self.planner
         pl.set_context(obs.recipe, ph, extra, legacy, None, stock, self.next_recipe, self.compat_risk, self.park)
         pl.now = obs.step
-        if pt is not None:
-            pl.apply(root, j, pt, obs.recipe, obs.step, pl.potential(root, obs.recipe))
+        if pt is None and self.opts.get("claim", 0) and not (self.commit and self.asserting > 0):
+            pt = self.claimed(obs, ph, root, allowed)
+        inferred = None
+        if pt is None and self.opts.get("infer", 0) and not (self.commit and self.asserting > 0):
+            # into the model only: the walk is not given the right of way for it (two cooks
+            # each yielding to the other's inferred goal stand still)
+            inferred = self.infer_partner(obs, ph, allowed, legacy, extra, stock)
+            pl.set_context(obs.recipe, ph, extra, legacy, None, stock, self.next_recipe, self.compat_risk, self.park)
+            pl.now = obs.step
+        if pt is not None or inferred is not None:
+            pl.apply(root, j, pt or inferred, obs.recipe, obs.step, pl.potential(root, obs.recipe))
         # the partner leaves the model: it takes no tasks and holds no station
         root.cooks[j][2] = GONE
         root.cooks[j][3] = GONE
@@ -144,9 +225,31 @@ class GreedyCook(Oracle):
                        extra_plates=extra, stock_cells=stock, next_recipe=self.next_recipe,
                        compat_risk=self.compat_risk, park_cells=self.park)
         t = best.first[me]
+        if inferred is not None and t is not None and t.cell == inferred.cell:
+            # the partner gets to that station first: leave it to the partner, do something else
+            pl.avoid_cells = frozenset([inferred.cell])
+            root = self.root(obs, ph)
+            pl.set_context(obs.recipe, ph, extra, legacy, None, stock, self.next_recipe, self.compat_risk, self.park)
+            pl.now = obs.step
+            pl.apply(root, j, inferred, obs.recipe, obs.step, pl.potential(root, obs.recipe))
+            root.cooks[j][2] = GONE
+            root.cooks[j][3] = GONE
+            root.score = 0.0
+            alt = pl.plan(root, obs.recipe, ph, obs.step, keep=keep, legacy_dish=legacy, allowed=allowed,
+                          extra_plates=extra, stock_cells=stock, next_recipe=self.next_recipe,
+                          compat_risk=self.compat_risk, park_cells=self.park)
+            pl.avoid_cells = frozenset()
+            if alt.first[me] is not None:
+                t = alt.first[me]
         self.tasks = [None, None]
         self.tasks[me] = t
         self.tasks[j] = pt
+        if self.opts.get("supply_need", 0):
+            self.supply_need(obs, ph, only=me)
+            t = self.tasks[me]
+        elif self.opts.get("supplier", 0):
+            self.supplier_override(obs, ph, only=me)
+            t = self.tasks[me]
         goals = [None, None]
         inter = [False, False]
         home = self.go_home(obs, ph, me)

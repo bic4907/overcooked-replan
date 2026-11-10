@@ -1,0 +1,24 @@
+# @package _global_
+
+# Palette sets (10-27, user, palette.txt): one policy over six kitchens A, a
+# set drawn per episode, then A and one of the set's four training changes in
+# turn (A-B-A-C..., repeats allowed), a change every 75 steps with the alert
+# on for the 20 steps before it. Two changes per set are held out
+# (palette_pool_unseen; jaxmarl/environments/overcooked_v3/layout_pools.py).
+ENV_KWARGS:
+  layout: palette_pool
+  max_steps: 600
+  random_agent_positions: false
+  layout_mode: periodic_schedule
+  schedule_period: 75
+  transition_alert_scope: every
+  transition_warning_steps: 20
+  # 11-02 (user): the family sets train one set per run -- pool_maps names it
+  # (e.g. outage_2_family); null keeps all six.
+  pool_maps: null
+RECORD_MAX_STEPS: 600
+
+EXPERIMENT: palette_sets
+CONDITION: palette_pool
+WANDB_GROUP: palette_pool
+LAYOUT_REVISION: palette-sets-1027

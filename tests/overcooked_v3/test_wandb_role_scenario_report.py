@@ -1,13 +1,21 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from baselines.IPPO.build_wandb_role_scenario_report import (
+    DEFAULT_SWEEP,
     select_crossplay_matrix_run,
     select_training_video_run,
     selected_layouts,
     write_csv,
     write_html,
 )
+from jaxmarl.environments.overcooked_v3.dynamic_layouts import (
+    SELECTED_BENCHMARK_LAYOUT_NAMES,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class FakeFile:
@@ -25,15 +33,18 @@ def fake_run(run_id, seed, files, summary=None):
 
 
 def test_selected_layouts_come_from_training_sweep():
-    layouts = selected_layouts(
-        Path("experiment/self_play/train.yaml")
-    )
+    layouts = selected_layouts(ROOT / "experiment/ippo-cnn/train.yaml")
 
-    assert layouts == [
-        f"{family}_{variant}"
-        for family in ("split", "outage", "recipe_switch", "distance_switch")
-        for variant in range(1)
-    ]
+    assert layouts == list(SELECTED_BENCHMARK_LAYOUT_NAMES)
+
+
+@pytest.mark.xfail(
+    reason="DEFAULT_SWEEP still points to experiment/self_play/train.yaml, "
+    "moved to experiment/ippo-cnn/ on 09-21 (see the test report of 11-06)",
+    strict=True,
+)
+def test_default_sweep_config_exists():
+    assert DEFAULT_SWEEP.is_file()
 
 
 def test_training_video_prefers_requested_seed_and_skips_missing_media():

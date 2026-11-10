@@ -161,9 +161,14 @@ def evaluate_episode(
     record_trajectory=True,
     collect_adaptation=False,
     agent_reward_episode=None,
+    episode_index=None,
 ):
     key, reset_key = jax.random.split(key)
-    obs, state = env.reset(reset_key)
+    if getattr(env, "pool_episode_plan", None) is not None:
+        # A fixed evaluation order (11-03): episode k plays the plan's order k.
+        obs, state = env.reset(reset_key, episode=episode_index)
+    else:
+        obs, state = env.reset(reset_key)
     if isinstance(hidden_size, (tuple, list)):
         hidden = tuple(
             ScannedRNN.initialize_carry(1, agent_hidden_size)

@@ -119,6 +119,14 @@ def parse_args():
             "matrix viewer."
         ),
     )
+    parser.add_argument(
+        "--env-override",
+        default=None,
+        help=(
+            "Comma-separated KEY=VALUE written into both runs' ENV_KWARGS before "
+            "the environment is built, e.g. pool_maps=distance_2_family."
+        ),
+    )
     add_adaptation_metric_args(parser)
     return parser.parse_args()
 
@@ -292,6 +300,26 @@ def _observation_config(run_config):
             for key in ("pool_maps", "pool_transforms")
             if env_kwargs.get(key) is not None
         },
+        # A-first schedules (10-28 palette_afirst, 11-02 noreturn): A only in the
+        # first stretch, then changes only. Dropped until 11-03, so those runs
+        # were scored on the alternating schedule; forwarded only when on.
+        **(
+            {"pool_original_first_only": True}
+            if env_kwargs.get("pool_original_first_only")
+            else {}
+        ),
+        # Alert-length runs (11-03): drawn alert lengths, the countdown's fixed
+        # scale, and the fixed evaluation orders; forwarded only when set.
+        **(
+            {"transition_warning_range": tuple(int(v) for v in env_kwargs["transition_warning_range"])}
+            if env_kwargs.get("transition_warning_range") is not None
+            else {}
+        ),
+        **{
+            key: env_kwargs[key]
+            for key in ("transition_countdown_scale", "pool_episode_plan")
+            if env_kwargs.get(key) is not None
+        },
     }
 
 
@@ -442,6 +470,7 @@ def evaluate_crossplay(
                 record_trajectory=record_trajectory,
                 collect_adaptation=True,
                 agent_reward_episode=agent_reward_episode,
+                episode_index=episode,
             )
         )
         returns.append(episode_return)
@@ -510,6 +539,17 @@ def main():
         for source_run in source_runs
     )
     run_configs = tuple(dict(source_run.config) for source_run in source_runs)
+    if args.env_override:
+        import yaml
+
+        overrides = {}
+        for item in args.env_override.split(","):
+            key, _, raw = item.partition("=")
+            overrides[key.strip()] = yaml.safe_load(raw.strip())
+        run_configs = tuple(
+            {**config, "ENV_KWARGS": {**dict(config.get("ENV_KWARGS") or {}), **overrides}}
+            for config in run_configs
+        )
     source_layouts = tuple(_source_layout(config) for config in run_configs)
     target_layout = args.layout or (
         source_layouts[0] if source_layouts[0] == source_layouts[1] else "cross-layout"
@@ -535,6 +575,7 @@ def main():
             "max_steps": args.max_steps,
             "seed": args.seed,
             "stochastic": args.stochastic,
+            "env_override": args.env_override,
             **adaptation_config_dict(adaptation_config),
         },
     ) as evaluation_run:

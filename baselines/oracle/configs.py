@@ -184,3 +184,14 @@ for _m in ("split_thick_0", "split_thick_1"):
 # p100 360 -> 400; on split_thick_0 it lost 6, so it is not taken there).
 CONFIGS["thick2"] = {m: dict(v) for m, v in CONFIGS["thick1"].items()}
 CONFIGS["thick2"]["split_thick_1"]["width"] = 48
+
+# Family pools (11-02, settings.FAMILY_SETTINGS): the starting options are the per-map ones the
+# Bernoulli / thick-wall rounds chose -- thick2 (ORACLE) and greedy_thick1 (GREEDY) -- with split_2
+# read as split_thick_0 (the same kitchen under the family experiment's name). Maps no round tuned
+# (outage_3 and the held-out maps) get the defaults (ORACLE: final2's beam width 48).
+CONFIGS["fam_base"] = {m: dict(v) for m, v in CONFIGS["thick2"].items()}
+CONFIGS["fam_base"]["split_2"] = dict(CONFIGS["thick2"]["split_thick_0"])
+for _m in ("outage_3", "split_unseen", "outage_unseen", "distance_unseen"):
+    CONFIGS["fam_base"][_m] = {"width": 48}
+CONFIGS["greedy_fam_base"] = {m: dict(v) for m, v in CONFIGS["greedy_thick1"].items()}
+CONFIGS["greedy_fam_base"]["split_2"] = dict(CONFIGS["greedy_thick1"]["split_thick_0"])

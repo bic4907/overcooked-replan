@@ -118,6 +118,12 @@ class State(BaseState):
         default_factory=lambda: jnp.zeros((0,), dtype=jnp.int32)
     )
 
+    # How many steps ahead each change of the episode is alerted, when drawn
+    # per change (transition_warning_range, 11-03); empty otherwise.
+    warning_steps: jax.Array = struct.field(
+        default_factory=lambda: jnp.zeros((0,), dtype=jnp.int32)
+    )
+
 
 class OvercookedV3Base(MultiAgentEnv):
     """Vanilla Overcooked"""

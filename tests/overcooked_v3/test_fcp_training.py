@@ -8,6 +8,9 @@ from baselines.FCP.fcp_overcooked_v3 import (
     discover_population_checkpoints,
 )
 from baselines.IPPO.ippo_overcooked_v3 import _checkpoint_update_steps
+from jaxmarl.environments.overcooked_v3.dynamic_layouts import (
+    SELECTED_BENCHMARK_LAYOUT_NAMES,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIR = ROOT / "conf"
@@ -86,11 +89,9 @@ def test_fcp_eval_sweep_runs_seedwise_fcp_only():
     )
 
     assert evaluation["parameters"]["algorithms"]["value"] == "FCP"
-    assert evaluation["parameters"]["layout"]["values"] == [
-        f"{family}_{variant}"
-        for family in ("split", "outage", "recipe_switch", "distance_switch")
-        for variant in range(1)
-    ]
+    assert evaluation["parameters"]["layout"]["values"] == list(
+        SELECTED_BENCHMARK_LAYOUT_NAMES
+    )
     assert evaluation["parameters"]["max-steps"]["value"] == 450
     assert (
         evaluation["parameters"]["output-project"]["value"]
@@ -101,21 +102,19 @@ def test_fcp_eval_sweep_runs_seedwise_fcp_only():
     assert evaluation["command"][-1] == "${args_no_equals}"
 
 
-def test_fcp_switch_sweeps_use_three_population_and_six_training_seeds():
+def test_fcp_sweeps_cover_the_selected_six_with_six_population_and_training_seeds():
     population = yaml.safe_load(
         (ROOT / "experiment/fcp/population.yaml").read_text(encoding="utf-8")
     )
     training = yaml.safe_load(
         (ROOT / "experiment/fcp/train.yaml").read_text(encoding="utf-8")
     )
-    expected_layouts = [
-        f"{family}_{variant}"
-        for family in ("split", "outage", "recipe_switch", "distance_switch")
-        for variant in range(1)
-    ]
+    expected_layouts = list(SELECTED_BENCHMARK_LAYOUT_NAMES)
 
     assert population["parameters"]["scenario"]["values"] == expected_layouts
-    assert population["parameters"]["SEED"]["values"] == [0, 1, 2]
+    assert population["parameters"]["SEED"]["values"] == [0, 1, 2, 3, 4, 5]
+    assert population["parameters"]["ARCHITECTURE"]["value"] == "rnn"
+    assert population["parameters"]["SAVES_DIR"]["value"] == "saves/fcp_population"
     assert (
         population["parameters"]["PROJECT"]["value"] == "overcooked-v3-fcp-population"
     )
@@ -128,3 +127,21 @@ def test_fcp_switch_sweeps_use_three_population_and_six_training_seeds():
     assert training["parameters"]["scenario"]["values"] == expected_layouts
     assert training["parameters"]["SEED"]["values"] == [0, 1, 2, 3, 4, 5]
     assert training["parameters"]["PROJECT"]["value"] == "overcooked-v3-fcp_train"
+
+
+def test_population_discovery_keeps_only_the_runs_set(tmp_path):
+    # 11-03: one population per family set; the file names repeat across sets.
+    for folder in ("palette_pool_rnn_outage_2_family_seed10", "palette_pool_rnn_outage_2_family_seed11",
+                   "palette_pool_rnn_outage_3_family_seed10", "palette_pool_rnn_split_2_family_seed10"):
+        seed = folder.rsplit("seed", 1)[1]
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / f"ippo_rnn_overcooked_v3_palette_pool_seed{seed}_vmap0.safetensors").write_bytes(b"c")
+    config = _population_config(tmp_path)
+    config["ENV_KWARGS"] = {"layout": "palette_pool", "pool_maps": "outage_2_family"}
+
+    selected = discover_population_checkpoints(config)
+
+    assert sorted(path.parent.name for path in selected) == [
+        "palette_pool_rnn_outage_2_family_seed10",
+        "palette_pool_rnn_outage_2_family_seed11",
+    ]

@@ -4,6 +4,7 @@ Based on the V3 IPPO trainer, with frozen population partners sampled per episod
 """
 
 import functools
+import json
 import os
 import re
 import tempfile
@@ -148,6 +149,39 @@ def _evenly_spaced(items, count):
     return [items[index] for index in dict.fromkeys(indices)]
 
 
+def _snapshot_return(path):
+    sidecar = Path(path).with_suffix(".json")
+    if not sidecar.is_file():
+        raise FileNotFoundError(
+            f"No return recorded for {path}; train the population with "
+            "CHECKPOINT_RETURNS=true"
+        )
+    return json.loads(sidecar.read_text())["sparse_episode_return"]
+
+
+def _half_reward_snapshots(snapshots):
+    """The three partners per policy of Strouse et al. (2021), sec. 2.4.
+
+    "(1) at initialization (i.e. a low-skilled agent), (2) at the end of
+    training (i.e. a fully-trained expert agent), and (3) at the middle of
+    training, defined as when the agent reaches 50% of its final reward":
+    update 0, the final checkpoint, and the intermediate one whose recorded
+    return is closest to half the final return (the earliest on a tie).
+    """
+    updates = [_snapshot_sort_key(path) for path in snapshots]
+    if updates[0] != 0 or updates[-1] != float("inf") or len(snapshots) < 3:
+        raise ValueError(
+            "FCP.selection=half_reward needs the update-0 checkpoint "
+            "(CHECKPOINT_INIT=true), intermediate ones and the final one; got "
+            f"{[Path(path).name for path in snapshots]}"
+        )
+    half = 0.5 * _snapshot_return(snapshots[-1])
+    middle = min(
+        snapshots[1:-1], key=lambda path: abs(_snapshot_return(path) - half)
+    )
+    return [snapshots[0], middle, snapshots[-1]]
+
+
 def discover_population_checkpoints(config):
     """Find compatible SP snapshots and select a balanced FCP population.
 
@@ -182,12 +216,23 @@ def discover_population_checkpoints(config):
     architecture = _architecture(config)
     layout = config["ENV_KWARGS"]["layout"]
     expected_prefix = f"ippo_{architecture}_overcooked_v3_{layout}_seed"
+    # One set of a pool per run (11-03, the family sets): the population is that
+    # set's policies only, the save folders named <layout>_<arch>_<set>_seed<k>
+    # (experiment_folder). The file names repeat across sets, so a policy is
+    # its folder and file identity together.
+    pool_maps = (config.get("ENV_KWARGS") or {}).get("pool_maps")
+    folder_prefix = None
+    if pool_maps:
+        maps = pool_maps if isinstance(pool_maps, str) else "+".join(map(str, pool_maps))
+        folder_prefix = f"{layout}_{architecture}_{maps}_seed"
     groups = {}
     for path in population_dir.rglob("*.safetensors"):
         match = _FCP_CHECKPOINT_PATTERN.match(path.name)
         if match is None or not path.name.startswith(expected_prefix):
             continue
-        groups.setdefault(match.group("identity"), []).append(path)
+        if folder_prefix is not None and not path.parent.name.startswith(folder_prefix):
+            continue
+        groups.setdefault((path.parent.name, match.group("identity")), []).append(path)
 
     if not groups:
         raise FileNotFoundError(
@@ -195,11 +240,17 @@ def discover_population_checkpoints(config):
             f"{population_dir}. Train the FCP population sweep first."
         )
 
+    selection = str(fcp_config.get("selection", "evenly_spaced"))
     snapshots_per_policy = int(fcp_config.get("snapshots_per_policy", 3))
     selected = []
     for identity in sorted(groups):
         snapshots = sorted(groups[identity], key=_snapshot_sort_key)
-        selected.extend(_evenly_spaced(snapshots, snapshots_per_policy))
+        if selection == "half_reward":
+            selected.extend(_half_reward_snapshots(snapshots))
+        elif selection == "evenly_spaced":
+            selected.extend(_evenly_spaced(snapshots, snapshots_per_policy))
+        else:
+            raise ValueError(f"Unknown FCP.selection: {selection!r}")
 
     max_population_size = fcp_config.get("max_population_size")
     if max_population_size is not None:
@@ -244,6 +295,10 @@ def _wandb_metadata(config):
     architecture = _architecture(config)
     layout_name = config["ENV_KWARGS"]["layout"]
     condition = layout_name
+    # 11-06 (user): no two runs of a project share a name -- a pool run names the maps it trains on.
+    pool_maps = config["ENV_KWARGS"].get("pool_maps")
+    if pool_maps:
+        condition = f"{layout_name}_{pool_maps if isinstance(pool_maps, str) else '+'.join(map(str, pool_maps))}"
     experiment = config.get("EXPERIMENT", "overcooked_v3")
     tags = list(config.get("WANDB_TAGS") or [])
     tags.extend([algorithm, architecture.upper(), "OvercookedV3", experiment])
