@@ -1,0 +1,46 @@
+# The silent arm: the same kitchens, episodes and phase clock, with the
+# transition signal unreadable. The countdown and change-mask channels stay in
+# the observation and the observer gate (TRANSITION_OBSERVER=none) holds them at
+# zero, so this arm and the signalled one hand the policy the same channels and
+# differ only in what two of them carry.
+#
+# Step 4. Recurrent IPPO with the signal gated off. A recurrent policy can
+# still count the 75-step cadence; a feed-forward one cannot.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: cdoff-0920-ippo-rnn
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - outage_0
+      - outage_1
+      - distance_0
+      - distance_1
+  TRANSITION_OBSERVER:
+    value: none
+  ALGORITHM:
+    value: IPPO-RNN-cdoff
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-ippo-rnn-cdoff-0920_train
+  SAVES_DIR:
+    value: saves/cdoff_0920/ippo_rnn
+  WANDB_TAGS:
+    value: "[0920, cdoff, blackout, distance]"
+  recording:
+    value: disabled
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - --config-name
+  - ippo_rnn_transition_window_overcooked_v3
+  - ${args_no_hyphens}

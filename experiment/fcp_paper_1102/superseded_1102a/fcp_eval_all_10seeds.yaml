@@ -1,0 +1,67 @@
+# 11-02 (user: FCP must reproduce the paper first; no other snapshot settings). FCP as Strouse et al. 2021,
+# sec. 2.4: N=32 self-play partners differing only by seed; each kept at initialization (update 0), at the end,
+# and at the checkpoint closest to half its final return (checkpoints every 1% of training, as their 1e7 of 1e9).
+# BR: frozen partners sampled uniformly per episode (fcp_overcooked_v3.py), FCP.selection=half_reward.
+# Same palette alternating schedule, alert and length as palette_1027. Not committed.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: palette-sets-fcp-paper-eval-all-10seeds
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    value: palette_pool_all
+  env-override:
+    values:
+      - pool_maps=palette_partition_1
+      - pool_maps=palette_partition_2
+      - pool_maps=palette_blackout_1
+      - pool_maps=palette_blackout_2
+      - pool_maps=palette_inversion_1
+      - pool_maps=palette_inversion_2
+  source-layout:
+    value: palette_pool
+  algorithms:
+    value: FCP
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 600
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-palette-sets-fcp-paper-alert-every20-rnn-1102_eval
+  run-label:
+    value: pool-all
+  workers-per-gpu:
+    value: 4
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-palette-sets-fcp-paper-alert-every20-rnn-1102_train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - '6'
+  - '7'
+  - '8'
+  - '9'
+  - ${args_no_equals}

@@ -1,6 +1,6 @@
 # 10-seed top-up (10-21, user): every experiment goes to 10 seeds per cell. FCP, p = 2%: best responses seeds 6-9 x 7 kitchens = 28 runs, against the same 6-seed population (saves/fcp_bernoulli_1016/p02/population).
 # Not committed; sweep IDs in SWEEPS.txt.
-program: baselines/FCP/fcp_overcooked_v3.py
+program: baselines/BR/fcp_overcooked_v3.py
 name: bernoulli-hm50each-p02-fcp-train-1016-seeds6to9
 method: grid
 metric:

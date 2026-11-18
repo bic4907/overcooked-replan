@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import jaxmarl
-from baselines.planner.planner import GreedyPlanner
+from baselines.Planner.v1.planner import GreedyPlanner
 from jaxmarl.environments.overcooked_v3.common import OvercookedActionsEnum
 
 

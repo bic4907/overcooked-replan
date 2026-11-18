@@ -64,12 +64,12 @@ for agent_0_index in "${!run_ids[@]}"; do
         JAX_PLATFORMS="${JAX_PLATFORM}" \
             XLA_PYTHON_CLIENT_PREALLOCATE=false \
             MPLCONFIGDIR=/tmp \
-            python -u baselines/IPPO/eval_wandb_crossplay_overcooked_v3.py \
+            python -u baselines/Eval/eval_wandb_crossplay_overcooked_v3.py \
                 --run-ids "${agent_0_run}" "${agent_1_run}" \
                 --metrics-json "${matrix_metrics_dir}/pair_${agent_0_index}_${agent_1_index}.json" \
                 "${common_args[@]}"
 
-        python -u baselines/IPPO/print_crossplay_matrix.py \
+        python -u baselines/Eval/print_crossplay_matrix.py \
             --metrics-dir "${matrix_metrics_dir}" \
             --run-ids "${run_ids[@]}" \
             --pair-mode "${PAIR_MODE}" \

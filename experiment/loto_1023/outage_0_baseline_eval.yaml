@@ -7,7 +7,7 @@
 # transition_warning_steps 20), change mask shown, 600-step episodes. Alert arm only, seeds 0-5.
 # The no-change baseline's six policies (seed-wise cross-play) on every single change, the changes switched
 # back on (the evaluator never forwards cancel_layout_changes, so every change comes): 5 runs. Not committed.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: loto-outage_0-baseline-eval
 method: grid
 metric:

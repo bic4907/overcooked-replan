@@ -1,0 +1,70 @@
+# 11-02 19:3x (user): episodes are 450 steps, six 75-step stretches (ABABAB / ABBBBB); the 600-step starts were dropped.
+# 11-02 18:5x (user): the "unseen" evaluation plays all six changes, seen + unseen (palette_pool_all; "4/6", not
+# 4/2); each change drawn from the six anew. Project name kept (eval-unseen).
+# 11-02 (user): the family sets -- each family's maps 2 and 3 (the palette kitchens, *_family), six changes each,
+# four seen and two held out (PALETTE_UNSEEN). One policy per set (ENV_KWARGS.pool_maps), ten seeds, 3e7 steps
+# (the old 1.8e8 over six sets, per set). Alternating A / change every 75 steps, alert 20 before. Not committed.
+# Per set: the set's ten policies (--source-config ENV_KWARGS.pool_maps=<set>, which also narrows the pool to the set),
+# seed-wise cross-play over seeds 0-9, 20 episodes of 600 steps.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: overcooked-v3-family-rnn-1102-eval-unseen
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    value: palette_pool_all
+  source-config:
+    values:
+      - ENV_KWARGS.pool_maps=split_2_family
+      - ENV_KWARGS.pool_maps=split_3_family
+      - ENV_KWARGS.pool_maps=outage_2_family
+      - ENV_KWARGS.pool_maps=outage_3_family
+      - ENV_KWARGS.pool_maps=distance_2_family
+      - ENV_KWARGS.pool_maps=distance_3_family
+  source-layout:
+    value: palette_pool
+  algorithms:
+    value: IPPO
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-family-rnn-1102-eval-unseen
+  run-label:
+    value: unseen
+  workers-per-gpu:
+    value: 4
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-family-rnn-1102-train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - '6'
+  - '7'
+  - '8'
+  - '9'
+  - ${args_no_equals}

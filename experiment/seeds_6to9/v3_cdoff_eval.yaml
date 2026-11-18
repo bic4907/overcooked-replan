@@ -1,7 +1,7 @@
 # Ten-seed evaluation of the V3 cdoff arm: self-play and cross-play over
 # seeds 0-9 of every kitchen, scored under the observer gate the arm trained
 # with. Run only after the seeds 6-9 training sweep has finished. 6 runs.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: v3-cdoff-eval-10seed
 method: grid
 metric:

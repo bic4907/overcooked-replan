@@ -1,0 +1,65 @@
+# 11-03 15:1x: the ABABAB family-set paper FCP (BR seeds 0-9 per set, experiment/family_fcp_1102), evaluated as the RNN
+# (all six changes, palette_pool_all): seed-wise cross-play of the set's ten BRs, 20 episodes of 450 steps.
+# Started by outputs/monitor_scripts/fcp_eval_chain.sh once all 60 BRs are in. Not committed.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: overcooked-v3-family-fcp-1102-eval-unseen
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    value: palette_pool_all
+  source-config:
+    values:
+      - ENV_KWARGS.pool_maps=split_2_family
+      - ENV_KWARGS.pool_maps=split_3_family
+      - ENV_KWARGS.pool_maps=outage_2_family
+      - ENV_KWARGS.pool_maps=outage_3_family
+      - ENV_KWARGS.pool_maps=distance_2_family
+      - ENV_KWARGS.pool_maps=distance_3_family
+  source-layout:
+    value: palette_pool
+  algorithms:
+    value: FCP
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-family-fcp-1102-eval-unseen
+  run-label:
+    value: unseen
+  workers-per-gpu:
+    value: 4
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-family-fcp-1102-train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - '6'
+  - '7'
+  - '8'
+  - '9'
+  - ${args_no_equals}

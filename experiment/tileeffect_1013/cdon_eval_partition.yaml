@@ -2,7 +2,7 @@
 # and settings as the 0921 and 0930 evaluations. Run after cdon_train ends.
 # Partition-0 only: 7 kitchens = 7 runs. One evaluation worker,
 # one run to a GPU.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: tileeffect-cdon-partition-eval-6seed
 method: grid
 metric:

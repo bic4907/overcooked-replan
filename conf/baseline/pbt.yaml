@@ -1,0 +1,11 @@
+# @package _global_
+# PBT after Carroll et al. 2019 (human_aware_rl pbt.py) on baselines/Population/pp_overcooked_v3.py:
+# three members, per-member LR scale / entropy / value coefficient / clip / lambda; every
+# 20 updates the worst member takes the best one's weights and hyperparameters, each
+# mutated x0.75 / x1.25 with probability 1/3. Member 0 is evaluated. The step budget
+# (3e7 per member) is the experiment's (command line).
+ALGORITHM: PBT
+PP_SIZE: 3
+PBT_INTERVAL: 20
+NUM_ENVS: 255
+NUM_MINIBATCHES: 30

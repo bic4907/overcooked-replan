@@ -4,7 +4,7 @@
 # trained with. The evaluated layout is the training layout, so there is no
 # source-layout mapping. Runs after this cell's two training sweeps.
 
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: v2-grounded_coord_ring-swap-cdoff-eval
 method: grid
 metric:

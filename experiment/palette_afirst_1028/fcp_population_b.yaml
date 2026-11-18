@@ -1,0 +1,58 @@
+# A first only (10-28 19:xx, user: FCP too, 10 seeds; population and best responses on the same GPU of aica):
+# population seeds [1, 3, 5] on aica GPU1; the six together are the population (18 snapshots).
+# Palette sets (10-28, user: FCP on the new kitchens first). FCP population: self-play on palette_pool
+# (same pool, schedule, alert and length as train.yaml), snapshots at 10/50/100%, seeds 0-5 = 6 runs,
+# 18 snapshots in saves/fcp_palette_afirst_1028/population, gathered on every host before the best responses.
+# Not committed.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: palette-sets-afirst-fcp-population-1027-b
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: palette_pool
+  SEED:
+    values: [1, 3, 5]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 180000000
+  REW_SHAPING_HORIZON:
+    value: 90000000
+  ENV_KWARGS.layout_mode:
+    value: periodic_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  recording:
+    value: disabled
+  ENTITY:
+    value: cilab-overcooked
+  WANDB_GROUP:
+    value: palette_pool
+  LAYOUT_REVISION:
+    value: palette-sets-1027
+  ALGORITHM:
+    value: IPPO-SP
+  CHECKPOINT_FRACTIONS:
+    value: [0.1, 0.5, 1.0]
+  upload_final_checkpoint:
+    value: false
+  SAVES_DIR:
+    value: saves/fcp_palette_afirst_1028/population
+  PROJECT:
+    value: overcooked-v3-palette-sets-afirst-fcp-alert-every20-rnn-1028_population
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.schedule_period=75
+  - ++ENV_KWARGS.transition_alert_scope=every
+  - ++ENV_KWARGS.transition_warning_steps=20
+  - ++ENV_KWARGS.pool_original_first_only=true
+  - ${args_no_hyphens}

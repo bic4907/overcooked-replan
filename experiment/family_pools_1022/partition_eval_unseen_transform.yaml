@@ -3,7 +3,7 @@
 # Seen maps x the held-out change T3 (every change out of A is T3), one run per map (pool_maps), 3 runs.
 # Seed-wise cross-play over seeds 0-5 (6x6 pairs), 20 episodes of 600 steps, as in thick_wall_1022.
 # Layouts and pools: jaxmarl/environments/overcooked_v3/layout_pools.py. Not committed.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: family-partition-alert-every20-eval-unseen-transform
 method: grid
 metric:

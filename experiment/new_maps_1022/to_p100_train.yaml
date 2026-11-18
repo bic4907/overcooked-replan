@@ -1,0 +1,45 @@
+# New kitchens relocation_0 and surge_0 (10-22, user; bottleneck_0 dropped). p = 100%.
+# Time-only RNN: 2 kitchens x seeds 0-9 = 20 runs.
+# Layouts appended to dynamic_layout_data.py, design in outputs/new_maps_1021/DESIGN.md. Not committed.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: bernoulli-hm50each-p100-time-only-rnn-1020-newmaps
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - relocation_0
+      - surge_0
+  SEED:
+    values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  ARCHITECTURE:
+    value: rnn
+  ENV_KWARGS.layout_mode:
+    value: bernoulli_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-bernoulli-hm50each-p100-ippo-time-only-rnn-1020_train
+  WANDB_GROUP:
+    value: bernoulli_schedule
+  LAYOUT_REVISION:
+    value: bernoulli-hm50each-p100-time-only-1020
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.transition_alert_scope=time
+  - ++ENV_KWARGS.schedule_honeymoon_steps=99
+  - ++ENV_KWARGS.schedule_change_prob=1.0
+  - ++ENV_KWARGS.schedule_still_after_change=true
+  - ${args_no_hyphens}

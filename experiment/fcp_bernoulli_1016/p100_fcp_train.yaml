@@ -8,7 +8,7 @@
 # Step 2. Run only once step 1's checkpoints are on this machine. 42 best responses,
 # each against the 6 seeds x 3 snapshots of its kitchen. FCP hyperparameters from
 # conf/fcp_overcooked_v3.yaml (environment identical to the IPPO runs, checked 10-16).
-program: baselines/FCP/fcp_overcooked_v3.py
+program: baselines/BR/fcp_overcooked_v3.py
 name: bernoulli-hm50each-p100-fcp-train-1016
 method: grid
 metric:

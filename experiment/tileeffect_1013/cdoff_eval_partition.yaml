@@ -2,7 +2,7 @@
 # and settings as the 0921 and 0930 evaluations. Run after cdoff_train ends.
 # Partition-0 only: 7 kitchens = 7 runs. Four evaluation workers share
 # the GPU (one worker used a third of it, 10-14).
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: tileeffect-cdoff-partition-eval-6seed
 method: grid
 metric:

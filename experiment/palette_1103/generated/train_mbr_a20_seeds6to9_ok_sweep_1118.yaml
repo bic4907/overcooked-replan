@@ -1,0 +1,23 @@
+# 11-18 11:1x: MEP best responses, seeds 6-9, of the sets whose five MEP members all learned (distance_2, distance_3, split_3)
+program: outputs/monitor_scripts/sweep_job.sh
+name: mep-br-seeds6to9-ok-sets
+method: grid
+parameters:
+  job:
+    values:
+      - "mbr_a20:distance_2_family:6"
+      - "mbr_a20:distance_2_family:7"
+      - "mbr_a20:distance_2_family:8"
+      - "mbr_a20:distance_2_family:9"
+      - "mbr_a20:distance_3_family:6"
+      - "mbr_a20:distance_3_family:7"
+      - "mbr_a20:distance_3_family:8"
+      - "mbr_a20:distance_3_family:9"
+      - "mbr_a20:split_3_family:6"
+      - "mbr_a20:split_3_family:7"
+      - "mbr_a20:split_3_family:8"
+      - "mbr_a20:split_3_family:9"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

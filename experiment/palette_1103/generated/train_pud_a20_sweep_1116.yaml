@@ -1,0 +1,33 @@
+# 11-16 (user: the training queue as sweeps): the remaining pud_a20 queue lines, run by outputs/monitor_scripts/sweep_job.sh
+program: outputs/monitor_scripts/sweep_job.sh
+name: overcooked-v3-palette-1103-alert-20-upd-train-sweep
+method: grid
+parameters:
+  job:
+    values:
+      - "pud_a20:outage_2_family:2"
+      - "pud_a20:outage_2_family:3"
+      - "pud_a20:outage_2_family:4"
+      - "pud_a20:outage_2_family:5"
+      - "pud_a20:outage_3_family:0"
+      - "pud_a20:outage_3_family:1"
+      - "pud_a20:outage_3_family:2"
+      - "pud_a20:outage_3_family:3"
+      - "pud_a20:outage_3_family:4"
+      - "pud_a20:outage_3_family:5"
+      - "pud_a20:distance_2_family:0"
+      - "pud_a20:distance_2_family:1"
+      - "pud_a20:distance_2_family:2"
+      - "pud_a20:distance_2_family:3"
+      - "pud_a20:distance_2_family:4"
+      - "pud_a20:distance_2_family:5"
+      - "pud_a20:distance_3_family:0"
+      - "pud_a20:distance_3_family:1"
+      - "pud_a20:distance_3_family:2"
+      - "pud_a20:distance_3_family:3"
+      - "pud_a20:distance_3_family:4"
+      - "pud_a20:distance_3_family:5"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

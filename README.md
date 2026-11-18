@@ -99,8 +99,8 @@ plan and record `phase_indices` per step, so points can be split by kitchen.
 Training run names include the pool's map set
 (`ippo_rnn_<layout>_<set>_seed<k>`), so no two runs of a W&B project share a
 name. The FCP population and best responses train on the same pools
-(`baselines/FCP/fcp_overcooked_v3.py`, `FCP.selection=half_reward`). The
-planner baselines in `baselines/oracle/` play the same plans; their options
+(`baselines/BR/fcp_overcooked_v3.py`, `FCP.selection=half_reward`). The
+planner baselines in `baselines/Planner/v2/` play the same plans; their options
 (`unlock`, `lane`, `same_room`, `gate`, look-ahead `select`, and the stockpile
 options, all off by default) are documented in the module docstrings.
 
@@ -399,7 +399,7 @@ a GIF:
 
 ```bash
 JAX_PLATFORMS=cpu MPLCONFIGDIR=/tmp \
-python baselines/IPPO/eval_ippo_overcooked_v3.py \
+python baselines/Eval/eval_ippo_overcooked_v3.py \
   --layout split_0 \
   --architecture cnn \
   --agent-seeds 0 0 \
@@ -412,7 +412,7 @@ For cross-play, select policies trained with different seeds:
 
 ```bash
 JAX_PLATFORMS=cpu MPLCONFIGDIR=/tmp \
-python baselines/IPPO/eval_ippo_overcooked_v3.py \
+python baselines/Eval/eval_ippo_overcooked_v3.py \
   --layout split_0 \
   --architecture cnn \
   --agent-seeds 0 1 \
@@ -426,7 +426,7 @@ requested layout and seed under `saves/`. To evaluate a specific file, provide
 its path explicitly with `--checkpoint`:
 
 ```bash
-python baselines/IPPO/eval_ippo_overcooked_v3.py \
+python baselines/Eval/eval_ippo_overcooked_v3.py \
   --layout split_0 \
   --checkpoint saves/split_0_cnn_baseline_seed0/ippo_cnn_overcooked_v3_split_0_seed0_vmap0.safetensors \
   --episodes 1 \
@@ -441,7 +441,7 @@ features produce the default 31-channel observation. Disable both transition
 features when evaluating a checkpoint trained with the 29-channel encoding:
 
 ```bash
-python baselines/IPPO/eval_ippo_overcooked_v3.py \
+python baselines/Eval/eval_ippo_overcooked_v3.py \
   --layout split_0 \
   --checkpoint PATH_TO_OLD_CHECKPOINT.safetensors \
   --legacy-observation
@@ -493,8 +493,8 @@ python -m ruff check .
 | `jaxmarl/environments/overcooked_v3/palette_layout_data.py` | Palette map sets as text (kitchen A, training and test changes) |
 | `jaxmarl/environments/overcooked_v3/layout_pools.py` | Family, LOTO and palette pools; evaluation plans |
 | `baselines/IPPO/ippo_overcooked_v3.py` | CNN/RNN IPPO training entrypoint |
-| `baselines/FCP/fcp_overcooked_v3.py` | Fictitious co-play best response against a saved SP population |
-| `baselines/oracle/` | Planner baselines (oracle, greedy) on the same kitchens and plans |
+| `baselines/BR/fcp_overcooked_v3.py` | Fictitious co-play best response against a saved SP population |
+| `baselines/Planner/v2/` | Planner baselines (oracle, greedy) on the same kitchens and plans |
 | `conf/` | Hydra defaults and scenario configurations |
 | `experiment/` | Copy-and-run commands and W&B sweep YAML configurations |
 | `scripts/overcooked_v3/` | Rollout, batch-training, and batch-evaluation scripts |

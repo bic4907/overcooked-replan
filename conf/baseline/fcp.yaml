@@ -1,0 +1,8 @@
+# @package _global_
+# FCP stage 2 (baselines/BR/fcp_overcooked_v3.py): a best response to the frozen
+# population, three partners per population run (initial, half return, final).
+# FCP.population_dir is the experiment's (command line).
+ALGORITHM: FCP
+ENT_COEF: 0.01
+FCP:
+  selection: half_reward

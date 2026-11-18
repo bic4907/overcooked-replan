@@ -1,6 +1,6 @@
 # Re-evaluation of the three distance kitchens whose observer=none policies
 # were completed by the make-up sweeps. Run only after those finish. 3 runs.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: ippo-rnn-perturbation-observer-none-0921-xp
 method: grid
 metric:

@@ -1,0 +1,65 @@
+# 11-01 05:3x (no answer; ENT_COEF 0.01 did not fix the BR x BR collapse): the population also keeps a near-initial
+# snapshot (2%), so the best responses meet partners that do not start cooking for them. BR ENT_COEF 0.01. All on aica,
+# population and BR on the same GPU (GPU0 seeds 0,2,4 / GPU1 seeds 1,3,5; BR 6-9 on either). Not committed.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: palette-sets-fcp-early-eval-unseen-10seeds
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    value: palette_pool_unseen
+  env-override:
+    values:
+      - pool_maps=palette_partition_1
+      - pool_maps=palette_partition_2
+      - pool_maps=palette_blackout_1
+      - pool_maps=palette_blackout_2
+      - pool_maps=palette_inversion_1
+      - pool_maps=palette_inversion_2
+  source-layout:
+    value: palette_pool
+  algorithms:
+    value: FCP
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 600
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-palette-sets-fcp-early-alert-every20-rnn-1101_eval
+  run-label:
+    value: pool-unseen
+  workers-per-gpu:
+    value: 4
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-palette-sets-fcp-early-alert-every20-rnn-1101_train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - '6'
+  - '7'
+  - '8'
+  - '9'
+  - ${args_no_equals}

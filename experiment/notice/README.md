@@ -134,7 +134,7 @@ The uninformed partner's completed subtasks in the 20 steps before each
 kitchen change — ingredient acquisition, pot insertion, plate acquisition,
 soup acquisition — form a distribution compared with the reference window by
 base-2 JSD; a window is eligible when both sides have at least one event.
-Drop and recovery use `baselines/adaptation_metrics.py` with the 75-step
+Drop and recovery use `baselines/common/adaptation_metrics.py` with the 75-step
 schedule (window 30, horizon 75, Drop over 60), directions macro-averaged.
 Seed-level paired tests use the informed policy's training seed; the
 across-layout correlation of ΔJSD with Drop reduction gets an exact

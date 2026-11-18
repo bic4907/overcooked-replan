@@ -11,7 +11,7 @@ import sys, json
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jax, jax.numpy as jnp, numpy as np, jaxmarl
-from baselines.planner.planner import GreedyPlanner
+from baselines.Planner.v1.planner import GreedyPlanner
 ka, kb = json.loads(sys.argv[1]), json.loads(sys.argv[2]); layouts = sys.argv[3:]
 for layout in layouts:
     env = jaxmarl.make("overcooked_v3", layout=layout, max_steps=450, random_agent_positions=False,

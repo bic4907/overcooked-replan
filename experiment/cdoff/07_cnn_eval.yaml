@@ -1,0 +1,49 @@
+# The silent arm: the same kitchens, episodes and phase clock, with the
+# transition signal unreadable. The countdown and change-mask channels stay in
+# the observation and the observer gate (TRANSITION_OBSERVER=none) holds them at
+# zero, so this arm and the signalled one hand the policy the same channels and
+# differ only in what two of them carry.
+#
+# Step 7. Run only after 06 has finished.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: cdoff-0920-ippo-cnn-seedwise-xp
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  algorithms:
+    value: IPPO-CNN-cdoff
+  layout:
+    values:
+      - outage_0
+      - outage_1
+      - distance_0
+      - distance_1
+  transition-observer:
+    value: none
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  workers-per-gpu:
+    value: 8
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-ippo-cnn-cdoff-0920_eval
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-ippo-cnn-cdoff-0920_train
+  - --seeds
+  - "0"
+  - "1"
+  - "2"
+  - "3"
+  - "4"
+  - "5"
+  - ${args_no_equals}

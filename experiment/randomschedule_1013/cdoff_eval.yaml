@@ -4,7 +4,7 @@
 # Drop and Recovery Time skip any change followed by another within the
 # 75-step horizon, so with random gaps they cover fewer changes than XP does.
 # 6 kitchens = 6 runs. One evaluation worker, one run to a GPU.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: randomschedule-cdoff-eval-6seed
 method: grid
 metric:

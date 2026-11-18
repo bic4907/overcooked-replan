@@ -1,6 +1,6 @@
 # Self-play and cross-play of the observer=both policies on their own
 # kitchens. Run only after the training sweep has finished. 12 runs.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: ippo-rnn-perturbation-observer-both-0921-xp
 method: grid
 metric:

@@ -1,0 +1,12 @@
+# 11-18 17:4x: MEP BR split_2 seed 5, never handed out by sweep liz905yc (agents waited on it)
+program: outputs/monitor_scripts/sweep_job.sh
+name: mep-br-split2-seed5
+method: grid
+parameters:
+  job:
+    values:
+      - "mbr_a20:split_2_family:5"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

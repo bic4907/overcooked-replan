@@ -1,0 +1,10 @@
+# @package _global_
+# MEP stage 2 on baselines/BR/fcp_overcooked_v3.py: a best response to each member's
+# initial / half-return / final checkpoints, partners drawn by rank(1 / R)^3 (sec. 3.4).
+# FCP.population_dir is the experiment's (command line).
+ALGORITHM: MEP
+ENT_COEF: 0.01
+FCP:
+  selection: half_reward
+  population_prefix: pp
+  prioritized_beta: 3

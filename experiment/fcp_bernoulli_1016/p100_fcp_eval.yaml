@@ -6,7 +6,7 @@
 # This setting's population lives under saves/fcp_bernoulli_1016/p100/population alone, so no
 # best response can pick up partners of another setting (same observation width).
 # Step 3. Seed-wise cross-play of the step-2 FCP agents, as the IPPO evals.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: bernoulli-hm50each-p100-fcp-eval-1016
 method: grid
 metric:

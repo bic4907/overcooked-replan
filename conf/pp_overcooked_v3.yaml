@@ -1,0 +1,9 @@
+defaults:
+  - ippo_overcooked_v3
+  - _self_
+
+# Population Play (baselines/Population/pp_overcooked_v3.py): PP_SIZE policies trained
+# together, every episode pairing two of them at random. NUM_ENVS and
+# NUM_MINIBATCHES must be multiples of PP_SIZE.
+ALGORITHM: PP
+PP_SIZE: 4

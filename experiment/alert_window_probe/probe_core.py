@@ -77,7 +77,7 @@ def fetch_policies(setting, layout, seeds, entity=ENTITY, artifact_dir="artifact
     """
     import wandb
 
-    from baselines.planner.eval_planner_partner import _checkpoint_of
+    from baselines.Planner.v1.eval_planner_partner import _checkpoint_of
     from jaxmarl.wrappers.baselines import load_params
 
     honeymoon, prob = SETTINGS[setting]
@@ -138,7 +138,7 @@ def make_envs(run_config, cancel_layout_changes=False):
 
 
 def make_network(env, run_config, params):
-    from baselines.IPPO.eval_wandb_crossplay_overcooked_v3 import (
+    from baselines.Eval.eval_wandb_crossplay_overcooked_v3 import (
         _policy_config,
         assert_architecture_matches,
     )

@@ -4,7 +4,7 @@
 # Drop and Recovery Time skip any change followed by another within the
 # 75-step horizon, so they cover only the changes with room after them.
 # 6 kitchens = 6 runs. Four evaluation workers share the GPU.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: bernoulli-hm50each-p04-alert-window-eval-6seed
 method: grid
 metric:

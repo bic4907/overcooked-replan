@@ -1,0 +1,55 @@
+# 11-02 19:3x (user): episodes are 450 steps, six 75-step stretches (ABABAB / ABBBBB); the 600-step starts were dropped.
+# 11-02 (user): ABBBBB ("noreturn": A never comes back) on the family sets -- A for the first 75 steps only, then
+# changes only, each next change drawn uniformly from the set's other changes in the pool (no immediate repeat).
+# Same split as ABABAB (four seen, two unseen per set, PALETTE_UNSEEN; user 18:5x: "둘 다 unseen 2개").
+# Evaluation (user): seen = the four trained changes (palette_pool); unseen = all six, seen + unseen
+# (palette_pool_all) -- "4/6", not 4/2. Otherwise as experiment/family_sets_1102 (7 x 7, per set, 10 seeds, 3e7
+# steps, 450-step episodes, alert 20 before). Runs after the ABABAB RNN and its evaluation. Not committed.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: overcooked-v3-family-noreturn-rnn-1102-train
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: palette_pool
+  ENV_KWARGS.pool_maps:
+    values: [split_2_family, split_3_family, outage_2_family, outage_3_family, distance_2_family, distance_3_family]
+  SEED:
+    values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 30000000
+  REW_SHAPING_HORIZON:
+    value: 15000000
+  ENV_KWARGS.layout_mode:
+    value: periodic_schedule
+  ENV_KWARGS.max_steps:
+    value: 450
+  recording:
+    value: disabled
+  ENTITY:
+    value: cilab-overcooked
+  WANDB_GROUP:
+    value: family_noreturn
+  LAYOUT_REVISION:
+    value: palette-sets-1102-7x7
+  SAVES_DIR:
+    value: saves/family_noreturn_1102/rnn
+  PROJECT:
+    value: overcooked-v3-family-noreturn-rnn-1102-train
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.schedule_period=75
+  - ++ENV_KWARGS.transition_alert_scope=every
+  - ++ENV_KWARGS.transition_warning_steps=20
+  - ++ENV_KWARGS.pool_original_first_only=true
+  - ${args_no_hyphens}

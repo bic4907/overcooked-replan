@@ -1,4 +1,4 @@
-from baselines.IPPO.plot_eval_statistics import ROLE_LAYOUTS, parse_log_name
+from baselines.Eval.plot_eval_statistics import ROLE_LAYOUTS, parse_log_name
 
 
 def test_role_scenario_log_names_are_parsed_by_family():

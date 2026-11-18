@@ -1,0 +1,53 @@
+ENV_NAME: overcooked_v3
+ALGORITHM: IPPO
+ARCHITECTURE: rnn
+ENV_KWARGS:
+  layout: outage_0
+  random_agent_positions: false
+  include_transition_countdown: true
+  include_layout_change_mask: true
+  transition_warning_steps: 20
+  max_steps: 450
+  transition_observer: agent_0
+LR: 0.00025
+ANNEAL_LR: true
+LR_WARMUP: 0.05
+NUM_ENVS: 256
+NUM_STEPS: 256
+UPDATE_EPOCHS: 4
+NUM_MINIBATCHES: 64
+TOTAL_TIMESTEPS: 30000000.0
+REW_SHAPING_HORIZON: 15000000.0
+FC_DIM_SIZE: 128
+GRU_HIDDEN_DIM: 128
+CLIP_EPS: 0.2
+ENT_COEF: 0.01
+GAMMA: 0.99
+GAE_LAMBDA: 0.95
+SCALE_CLIP_EPS: false
+VF_COEF: 0.5
+MAX_GRAD_NORM: 0.25
+ACTIVATION: relu
+SEED: 2
+NUM_SEEDS: 1
+LOG_INTERVAL: 10
+CHECKPOINT_INTERVAL: 0
+CHECKPOINT_FRACTIONS: []
+upload_final_checkpoint: true
+SAVES_DIR: saves
+EXPERIMENT_FOLDER: null
+ENTITY: cilab-overcooked
+PROJECT: overcooked-v3-ippo-rnn-observer-a-0921_train
+wandb_mode: online
+WANDB_GROUP: resource_outage
+WANDB_TAGS: []
+RUN_NAME: null
+NOTES: null
+RECORD_FINAL_EPISODE: true
+RECORD_MAX_STEPS: 450
+RECORD_VIDEO_FPS: 10
+RECORD_VIDEO_QUALITY: 5
+EXPERIMENT: resource_outage
+CONDITION: outage_0
+LAYOUT_REVISION: blackout-nook-v1
+TRANSITION_OBSERVER: agent_0

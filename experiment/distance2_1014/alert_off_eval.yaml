@@ -1,7 +1,7 @@
 # Self-play and six-seed cross-play of distance_2, no alert, as the 0921
 # campaign scores the benchmark kitchens (20 episodes of 450 steps). Run after
 # alert_off_train ends. 1 run.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: distance2-alert-off-eval-6seed
 method: grid
 metric:

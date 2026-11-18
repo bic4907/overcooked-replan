@@ -9,7 +9,7 @@
 # 5 changes = 25 runs. The held-out cell of a fold is the change missing from its source-config; the
 # other four are its seen cells, from the same evaluation. --source-config picks the fold's runs in
 # the shared training project (config.ENV_KWARGS.pool_transforms). Not committed.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: loto-distance_1-alert-every20-eval-folds
 method: grid
 metric:

@@ -1,7 +1,7 @@
 # Six-seed cross-play of the single-tile edits, alert ON. Same evaluator
 # and settings as the 0921 and 0930 evaluations. Run after cdon_train ends.
 # 15 kitchens = 15 runs.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: tileeffect-cdon-eval-6seed
 method: grid
 metric:

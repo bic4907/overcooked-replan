@@ -1,0 +1,73 @@
+# 11-03 11:3x: re-run -- until now the eval script dropped pool_original_first_only, so the first noreturn evaluation
+# (2ew95wno / cf10ddq8) was scored on the alternating ABABAB schedule.
+# 11-02 19:3x (user): episodes are 450 steps, six 75-step stretches (ABABAB / ABBBBB); the 600-step starts were dropped.
+# 11-02 (user): ABBBBB ("noreturn": A never comes back) on the family sets -- A for the first 75 steps only, then
+# changes only, each next change drawn uniformly from the set's other changes in the pool (no immediate repeat).
+# Same split as ABABAB (four seen, two unseen per set, PALETTE_UNSEEN; user 18:5x: "둘 다 unseen 2개").
+# Evaluation (user): seen = the four trained changes (palette_pool); unseen = all six, seen + unseen
+# (palette_pool_all) -- "4/6", not 4/2. Otherwise as experiment/family_sets_1102 (7 x 7, per set, 10 seeds, 3e7
+# steps, 450-step episodes, alert 20 before). Runs after the ABABAB RNN and its evaluation. Not committed.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: overcooked-v3-family-noreturn-rnn-1102-eval-seen
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    value: palette_pool
+  env-override:
+    value: pool_original_first_only=true
+  source-config:
+    values:
+      - ENV_KWARGS.pool_maps=split_2_family
+      - ENV_KWARGS.pool_maps=split_3_family
+      - ENV_KWARGS.pool_maps=outage_2_family
+      - ENV_KWARGS.pool_maps=outage_3_family
+      - ENV_KWARGS.pool_maps=distance_2_family
+      - ENV_KWARGS.pool_maps=distance_3_family
+  source-layout:
+    value: palette_pool
+  algorithms:
+    value: IPPO
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-family-noreturn-rnn-1102-eval-seen
+  run-label:
+    value: seen
+  workers-per-gpu:
+    value: 4
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-family-noreturn-rnn-1102-train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - '6'
+  - '7'
+  - '8'
+  - '9'
+  - ${args_no_equals}

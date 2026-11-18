@@ -1,0 +1,56 @@
+# 10-30 22:4x (no answer; smallest change for the BR x BR collapse of palette_1027 FCP, memory fcp-palette-br-passive):
+# the palette_1027 FCP with the best responses' ENT_COEF 0.04 -> 0.01, all on aica (population and BR on the same GPU:
+# GPU0 seeds 0,2,4 / GPU1 seeds 1,3,5; BR seeds 6-9 on either). Not committed.
+# Palette sets (10-28): FCP best responses on palette_pool against the 6-seed population (18 snapshots),
+# seeds 0-5 = 6 runs, same pool, schedule, alert and length as train.yaml. Not committed.
+program: baselines/BR/fcp_overcooked_v3.py
+name: palette-sets-fcp-ent01-train-1027-b
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: palette_pool
+  SEED:
+    values: [1, 3, 5]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 180000000
+  REW_SHAPING_HORIZON:
+    value: 90000000
+  ENV_KWARGS.layout_mode:
+    value: periodic_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  recording:
+    value: disabled
+  ENTITY:
+    value: cilab-overcooked
+  WANDB_GROUP:
+    value: palette_pool
+  LAYOUT_REVISION:
+    value: palette-sets-1027
+  ALGORITHM:
+    value: FCP
+  ENT_COEF:
+    value: 0.01
+  FCP.population_dir:
+    value: saves/fcp_palette_ent01_1030/population
+  SAVES_DIR:
+    value: saves/fcp_palette_ent01_1030/fcp
+  PROJECT:
+    value: overcooked-v3-palette-sets-fcp-ent01-alert-every20-rnn-1030_train
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - ++TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.schedule_period=75
+  - ++ENV_KWARGS.transition_alert_scope=every
+  - ++ENV_KWARGS.transition_warning_steps=20
+  - ${args_no_hyphens}

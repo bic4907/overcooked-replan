@@ -3,7 +3,7 @@ from pathlib import Path
 import yaml
 from hydra import compose, initialize_config_dir
 
-from baselines.FCP.fcp_overcooked_v3 import (
+from baselines.BR.fcp_overcooked_v3 import (
     _evenly_spaced,
     discover_population_checkpoints,
 )

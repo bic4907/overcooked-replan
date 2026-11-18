@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from baselines.IPPO.print_crossplay_matrix import (
+from baselines.Eval.print_crossplay_matrix import (
     build_return_matrix,
     compact_label,
     format_return_matrix,

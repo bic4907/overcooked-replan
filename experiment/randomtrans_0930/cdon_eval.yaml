@@ -1,7 +1,7 @@
 # Ten-seed cross-play of the random-placement controls, alert ON.
 # Same evaluator and settings as the 0921 ten-seed evaluations.
 # 18 kitchens = 18 runs.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: randomtrans-cdon-eval-10seed
 method: grid
 metric:

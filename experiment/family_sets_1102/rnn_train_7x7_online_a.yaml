@@ -1,0 +1,55 @@
+# 11-02 19:3x (user): episodes are 450 steps, six 75-step stretches (ABABAB / ABBBBB); the 600-step starts were dropped.
+# 19:2x: the online part (aica 0/1, hpc) of the 7 x 7 rerun -- split_2/split_3 here, outage_2 seeds 0-3 in _b; the rest
+# (outage_2 4-9, outage_3, distance_2, distance_3) offline on worker03/05/06.
+# 11-02 (user): the family sets -- each family's maps 2 and 3 (the palette kitchens, *_family), six changes each,
+# four seen and two held out (PALETTE_UNSEEN). One policy per set (ENV_KWARGS.pool_maps), ten seeds, 3e7 steps
+# (the old 1.8e8 over six sets, per set). Alternating A / change every 75 steps, alert 20 before. Not committed.
+# 11-02 18:3x: inversion 2 (distance_3_family) replaced by the user's 7 x 7 kitchen, the padding to 7 x 11 removed (every
+# kitchen 7 x 7); the padded runs were deleted (user) and all 60 run again (LAYOUT_REVISION palette-sets-1102-7x7).
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: overcooked-v3-family-rnn-1102-train
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: palette_pool
+  ENV_KWARGS.pool_maps:
+    values: [split_2_family, split_3_family]
+  SEED:
+    values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 30000000
+  REW_SHAPING_HORIZON:
+    value: 15000000
+  ENV_KWARGS.layout_mode:
+    value: periodic_schedule
+  ENV_KWARGS.max_steps:
+    value: 450
+  recording:
+    value: disabled
+  ENTITY:
+    value: cilab-overcooked
+  WANDB_GROUP:
+    value: family_sets
+  LAYOUT_REVISION:
+    value: palette-sets-1102-7x7
+  SAVES_DIR:
+    value: saves/family_sets_1102/rnn
+  PROJECT:
+    value: overcooked-v3-family-rnn-1102-train
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.schedule_period=75
+  - ++ENV_KWARGS.transition_alert_scope=every
+  - ++ENV_KWARGS.transition_warning_steps=20
+  - ${args_no_hyphens}

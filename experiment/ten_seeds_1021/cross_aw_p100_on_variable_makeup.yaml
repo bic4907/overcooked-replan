@@ -5,7 +5,7 @@
 # probability each step). --env-override rewrites the schedule in both runs'
 # ENV_KWARGS; the alert scope stays the one each policy trained with.
 # Alert-window arm, seeds 0-9, 7 kitchens x 4 settings = 28 runs.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: p100-alert-window-on-variable-1021-makeup
 method: grid
 metric:

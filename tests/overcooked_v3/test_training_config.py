@@ -5,7 +5,7 @@ import pytest
 from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
-from baselines.FCP.fcp_overcooked_v3 import _wandb_metadata as _fcp_wandb_metadata
+from baselines.BR.fcp_overcooked_v3 import _wandb_metadata as _fcp_wandb_metadata
 from baselines.IPPO.ippo_overcooked_v3 import (
     _prefixed_wandb_metrics,
     _resolve_wandb_mode,

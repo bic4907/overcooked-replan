@@ -1,7 +1,7 @@
 # New structural kitchens hatch_0 and swivel_0 (10-22, user's pick of five compact candidates). p = 10%.
 # FCP best responses: 2 kitchens x seeds 0-9 = 20 runs, against the 6-seed population of their kitchen.
 # Layouts appended to dynamic_layout_data.py, design in outputs/new_maps_1022/DESIGN.md. Not committed.
-program: baselines/FCP/fcp_overcooked_v3.py
+program: baselines/BR/fcp_overcooked_v3.py
 name: bernoulli-hm50each-p10-fcp-train-1016-structmaps
 method: grid
 metric:

@@ -362,7 +362,7 @@ def test_pool_maps_narrows_a_palette_pool_to_one_set(which):
 
 
 def test_evaluation_episode_records_the_planned_kitchen_of_every_step():
-    from baselines.IPPO.eval_ippo_overcooked_v3 import evaluate_episode
+    from baselines.Eval.eval_ippo_overcooked_v3 import evaluate_episode
     from jaxmarl.environments.overcooked_v3.layout_pools import palette_plan
 
     env = jaxmarl.make(

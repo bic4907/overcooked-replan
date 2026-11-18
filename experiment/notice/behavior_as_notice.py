@@ -60,7 +60,7 @@ from common import (  # noqa: E402  (sibling module)
     policy_controller,
     step_fn,
 )
-from baselines.adaptation_metrics import (  # noqa: E402
+from baselines.common.adaptation_metrics import (  # noqa: E402
     AdaptationMetricConfig,
     EpisodeAdaptationTrace,
     compute_transition_metrics,

@@ -1,0 +1,66 @@
+# 10-28 18:5x (user: full seeds, 10): the same eval over seeds 0-9 (replaces the 6-seed eval in the queue).
+# Palette sets FCP (10-28; the best responses of fcp_train.yaml, FCP vs FCP of other seeds) -- as the IPPO eval (10-27): the policy of train.yaml scored per set (pool_maps) on its two held-out changes (palette_pool_unseen),
+# A and a change in turn every 75 steps, alert 20 steps before. Seed-wise cross-play over seeds 0-9 (ZSC: XP pairs independently trained seeds),
+# 20 episodes of 600 steps, as family_pools_1022. 6 runs. Not committed.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: palette-sets-fcp-eval-unseen-10seeds
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    value: palette_pool_unseen
+  env-override:
+    values:
+      - pool_maps=palette_partition_1
+      - pool_maps=palette_partition_2
+      - pool_maps=palette_blackout_1
+      - pool_maps=palette_blackout_2
+      - pool_maps=palette_inversion_1
+      - pool_maps=palette_inversion_2
+  source-layout:
+    value: palette_pool
+  algorithms:
+    value: FCP
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 600
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-palette-sets-fcp-alert-every20-rnn-1027_eval
+  run-label:
+    value: pool-unseen
+  workers-per-gpu:
+    value: 4
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-palette-sets-fcp-alert-every20-rnn-1027_train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - '6'
+  - '7'
+  - '8'
+  - '9'
+  - ${args_no_equals}

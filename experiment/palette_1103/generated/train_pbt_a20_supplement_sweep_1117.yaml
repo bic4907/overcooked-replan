@@ -1,0 +1,14 @@
+# 11-17: the two PBT runs of sweep btj92w5e that ran out of GPU memory before the minibatch fix (a grid sweep never hands
+# a combination out again), as a supplement in the same project
+program: outputs/monitor_scripts/sweep_job.sh
+name: overcooked-v3-palette-1103-alert-20-pbt-train-supplement
+method: grid
+parameters:
+  job:
+    values:
+      - "pbt_a20:split_2_family:0"
+      - "pbt_a20:split_2_family:1"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

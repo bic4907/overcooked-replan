@@ -95,8 +95,10 @@ for plan, title in PLANS.items():
     for k, ax in enumerate(axes):
         for who in ("RNN", "RNN SP", "ORACLE"):
             sp = who == "RNN SP"
-            ax.plot(STEP_X, series[who][k], "--" if sp else "-", color=COLOR["RNN" if sp else who], marker="o",
-                    ms=2.2, lw=1.0, mfc="white" if sp else None, label=who)
+            # 11-11 (user): the ORACLE in a quiet grey, behind the RNN lines
+            quiet = who == "ORACLE"
+            ax.plot(STEP_X, series[who][k], "--" if sp else "-", color="#B8BEC6" if quiet else COLOR["RNN"], marker="o",
+                    ms=2.2, lw=1.0, mfc="white" if sp else None, label=who, zorder=1.5 if quiet else 2.5)
         if plan == "train_test":
             for m in (2, 4):
                 ax.axvspan(75 * m, 75 * (m + 1), color="#F2E6D9", zorder=0, lw=0)
@@ -122,3 +124,33 @@ for plan, title in PLANS.items():
         fig.savefig(os.path.join(OUT, f"paper_a20_stretch_{plan}.{ext}"), dpi=300, bbox_inches="tight")
     plt.close(fig)
     print(plan, "SP", [round(data[s][0]["SP"].mean(), 1) for s in SETS], "XP", [round(data[s][0]["XP"].mean(), 1) for s in SETS])
+
+# 11-11 (user): the models trained on A + F, G only (test only) on the test plan, drawn as paper_a20_main_test, in their
+# own colour (purple): paper_a20_main_testonly
+TO_COLOR = "#54278F"
+data = {s: load(os.path.join(CACHE, "testonly_test", s, "agent_reward_episodes.json.gz")) for s in SETS}
+fig, ax = plt.subplots(figsize=(7.03, 2.0))
+x = np.arange(len(SETS)); w = 0.105 / 7.03 * 6 * 1.6; gap = 0.013 / 7.03 * 6 * 1.6
+for j, metric in enumerate(("SP", "XP")):
+    off = (j - 0.5) * (w + gap)
+    vals = [data[s][0][metric].mean() for s in SETS]
+    errs = [ci95(data[s][0][metric]) for s in SETS]
+    ax.bar(x + off, vals, w, color="white" if metric == "SP" else TO_COLOR, edgecolor=TO_COLOR, linewidth=0.8,
+           hatch="//" if metric == "SP" else None, zorder=3)
+    ax.errorbar(x + off, vals, yerr=errs, fmt="none", ecolor="#30343B", elinewidth=0.7, capsize=2.0, zorder=4)
+half = (w + gap) + 0.04
+for xi, s in zip(x, SETS):
+    ax.hlines(oracle["test"][s]["total"], xi - half, xi + half, color="#30343B", lw=1.1, zorder=5)
+ax.set_xticks(x, NAMES)
+ax.set_ylabel("Episode Return ↑")
+ax.grid(axis="y", color="#DDE2E7", lw=0.65, zorder=0)
+ax.spines[["top", "right"]].set_visible(False)
+handles = [plt.Rectangle((0, 0), 1, 1, color=TO_COLOR),
+           plt.Rectangle((0, 0), 1, 1, facecolor="white", edgecolor="#5F6368", hatch="//"),
+           plt.Rectangle((0, 0), 1, 1, color="#5F6368"), plt.Line2D([0], [0], color="#30343B", lw=1.1)]
+ax.legend(handles, ["IPPO-RNN trained on A + F, G (test only, alert 20)", "SP", "XP", "Oracle"], ncol=4, loc="upper center",
+          bbox_to_anchor=(0.5, 1.2), frameon=False, handlelength=1.4)
+ax.set_title(PLANS["test"], fontsize=7.5, color="#30343B", loc="left", pad=14)
+fig.tight_layout()
+fig.savefig(os.path.join(OUT, "paper_a20_main_testonly.png"), dpi=300, bbox_inches="tight")
+plt.close(fig)

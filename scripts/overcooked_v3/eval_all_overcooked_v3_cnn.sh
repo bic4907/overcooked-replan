@@ -66,7 +66,7 @@ for layout in "${layouts[@]}"; do
         JAX_PLATFORMS="${JAX_PLATFORM}" \
             XLA_PYTHON_CLIENT_PREALLOCATE=false \
             MPLCONFIGDIR=/tmp \
-            python -u baselines/IPPO/eval_ippo_overcooked_v3.py \
+            python -u baselines/Eval/eval_ippo_overcooked_v3.py \
                 --architecture cnn \
                 --saves-dir "${SAVES_DIR}" \
                 --layout "${layout}" \

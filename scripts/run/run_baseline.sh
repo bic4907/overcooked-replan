@@ -57,7 +57,7 @@ case "$EXP" in
         )
         ;;
     fcp-train)
-        PROGRAM="baselines/FCP/fcp_overcooked_v3.py"
+        PROGRAM="baselines/BR/fcp_overcooked_v3.py"
         PROJECT="overcooked-v3-fcp-0921_train"
         EXTRA=()
         ;;
@@ -173,7 +173,7 @@ launch_eval_jobs() {
             XLA_PYTHON_CLIENT_PREALLOCATE=false \
             XLA_PYTHON_CLIENT_MEM_FRACTION=0.75 \
             PYTHONFAULTHANDLER=1 \
-            python -u baselines/IPPO/eval_crossplay_overcooked_v3.py \
+            python -u baselines/Eval/eval_crossplay_overcooked_v3.py \
                 "$SOURCE_PROJECT" \
                 --algorithms "$ALGORITHM" \
                 --layout "$layout" \

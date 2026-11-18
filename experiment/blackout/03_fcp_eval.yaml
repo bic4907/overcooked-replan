@@ -1,4 +1,4 @@
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: fcp-blackout-seedwise-xp
 method: grid
 metric:

@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from baselines.adaptation_metrics import (
+from baselines.common.adaptation_metrics import (
     AdaptationMetricConfig,
     EpisodeAdaptationTrace,
     adaptation_config_from_args,

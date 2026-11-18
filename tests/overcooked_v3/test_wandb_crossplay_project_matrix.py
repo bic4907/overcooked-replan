@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from baselines.IPPO.eval_crossplay_overcooked_v3 import prepare_gpu_argv
-from baselines.IPPO.eval_wandb_crossplay_matrix_overcooked_v3 import (
+from baselines.Eval.eval_crossplay_overcooked_v3 import prepare_gpu_argv
+from baselines.Eval.eval_wandb_crossplay_matrix_overcooked_v3 import (
     PolicyModel,
     _write_records_csv,
     add_run_outputs_to_artifact,
@@ -276,7 +276,7 @@ def test_gpu_workers_start_multiple_instances_per_device_and_merge_results(
         return FakeProcess(command, env)
 
     monkeypatch.setattr(
-        "baselines.IPPO.eval_wandb_crossplay_matrix_overcooked_v3.subprocess.Popen",
+        "baselines.Eval.eval_wandb_crossplay_matrix_overcooked_v3.subprocess.Popen",
         fake_popen,
     )
 
@@ -470,7 +470,7 @@ def test_matrix_views_hide_redundant_model_or_algorithm_panels():
 
 
 def test_source_config_keeps_one_fold_of_runs_sharing_layout_and_seed():
-    from baselines.IPPO.eval_wandb_crossplay_matrix_overcooked_v3 import (
+    from baselines.Eval.eval_wandb_crossplay_matrix_overcooked_v3 import (
         parse_source_config,
     )
 
@@ -544,7 +544,7 @@ def test_run_name_carries_the_env_override_so_per_map_runs_differ():
 
 
 def test_schedule_overrides_get_short_run_name_labels():
-    from baselines.IPPO.eval_wandb_crossplay_matrix_overcooked_v3 import (
+    from baselines.Eval.eval_wandb_crossplay_matrix_overcooked_v3 import (
         env_override_label,
     )
 
@@ -574,7 +574,7 @@ def test_a_first_schedule_reaches_the_evaluation_env():
     import jax
 
     import jaxmarl
-    from baselines.IPPO.eval_wandb_crossplay_overcooked_v3 import _observation_config
+    from baselines.Eval.eval_wandb_crossplay_overcooked_v3 import _observation_config
 
     config = {"ENV_KWARGS": {"layout": "palette_pool", "layout_mode": "periodic_schedule", "schedule_period": 75,
                              "pool_maps": "outage_2_family", "pool_original_first_only": True}}
@@ -594,7 +594,7 @@ def test_alert_length_settings_and_plan_reach_the_evaluation_env():
     import jax
 
     import jaxmarl
-    from baselines.IPPO.eval_wandb_crossplay_overcooked_v3 import _observation_config
+    from baselines.Eval.eval_wandb_crossplay_overcooked_v3 import _observation_config
 
     config = {"ENV_KWARGS": {"layout": "palette_pool", "layout_mode": "periodic_schedule", "schedule_period": 75,
                              "pool_maps": "outage_2_family", "pool_original_first_only": True,

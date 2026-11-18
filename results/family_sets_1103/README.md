@@ -13,6 +13,14 @@
   full-pool RNN, whatever evaluations have finished: `blackout1_alert_methods` (Blackout 1 per alert condition and plan),
   `blackout_a20_methods` (alert 20: Blackout 1, Blackout 2 and its map tests), `blackout1_stretch_a20` (points per 75-step
   stretch). FCP and full-pool artifacts are cached under `data/eval_cache/{fcp,full}/`.
+- `behavior/<method>/<plan>/` — what the agents do around the kitchen changes (11-10), every alert length, 10 SP + 20 XP pairs
+  x 24 episodes per set, one map per row, SP and XP in separate files (`*_sp`, `*_xp`); one folder per behaviour:
+  `points/` and `stay/` (`episode_*` over the whole episode, `change_*` lined up at each change, `bars_*` per change),
+  `split/` (Partition: agents in different rooms -- `episode_*` against the kitchen 20 steps on, `change_*`, `bars_*`),
+  `stock/` (Blackout: lost-kind items within reach of the rooms that lose a kind, 75 steps before to 75 after),
+  `handoff/`, `path_eff/`, `dead_face/` (`bars_*`). Step records by `behavior_rollouts.py`
+  (data/behavior/<cond>/<method>/<plan>/<set>.npz, greedy actions, the evaluation's episodes exactly), metrics by
+  `behavior_metrics.py` (data/behavior/metrics.json), figures by `plot_behavior.py` (METHOD, PLAN).
 - `data/` — `eval_cache/` (eval artifacts per condition/plan/set), `palette_eval_summary.json` (W&B run summaries),
   `alert_sweep_means_{XP,SP}.json` (means and 95 % CIs behind the main figure).
 - `oracle_plans.json`, `oracle_plans_base.json`, `greedy_plans.json` — planner scores per plan and set (kept here while the oracle

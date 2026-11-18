@@ -116,7 +116,7 @@ def _named_final_checkpoint(run, artifact_dir):
     The 0920 FCP retraining aliased its final checkpoint only 'latest'; the
     artifact's own name still says what it is.
     """
-    from baselines.IPPO.eval_wandb_crossplay_matrix_overcooked_v3 import resolve_vmap_checkpoints
+    from baselines.Eval.eval_wandb_crossplay_matrix_overcooked_v3 import resolve_vmap_checkpoints
 
     named = [a for a in run.logged_artifacts() if a.type == "checkpoint" and "final" in a.name]
     if len(named) != 1:
@@ -141,7 +141,7 @@ def fetch_policies(arm, layout, seeds=10, minimum=6, entity=ENTITY, alias="final
     """
     import wandb
 
-    from baselines.planner.eval_planner_partner import _checkpoint_of
+    from baselines.Planner.v1.eval_planner_partner import _checkpoint_of
     from jaxmarl.wrappers.baselines import load_params
 
     api = wandb.Api()
@@ -209,7 +209,7 @@ def build_env(layout, observer, max_steps=450, run_config=None, warning_steps=WA
     layout it was trained on; only the observer is overridden.
     """
     import jaxmarl
-    from baselines.IPPO.eval_wandb_crossplay_overcooked_v3 import _observation_config
+    from baselines.Eval.eval_wandb_crossplay_overcooked_v3 import _observation_config
 
     observation = (
         _observation_config(run_config)
@@ -270,7 +270,7 @@ def policy_config(run_config, params):
     layout and the seed but no architecture; the shared helper reads that
     off the algorithm name, and the weights have the last word.
     """
-    from baselines.IPPO.eval_wandb_crossplay_overcooked_v3 import (
+    from baselines.Eval.eval_wandb_crossplay_overcooked_v3 import (
         _policy_config,
         assert_architecture_matches,
     )
@@ -363,7 +363,7 @@ def planner_controller(env, dials, seat, knowledge="static"):
     keeps the phases and hides only the countdown; ``'full'`` sees
     everything and is kept for contrast.
     """
-    from baselines.planner.planner import GreedyPlanner
+    from baselines.Planner.v1.planner import GreedyPlanner
 
     if knowledge == "static":
         planner = GreedyPlanner(static_env(env, 0, env.max_steps), **dials)

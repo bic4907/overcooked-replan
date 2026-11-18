@@ -3,7 +3,7 @@
 # Unseen map with the family's changes T1/T2: distance_unseen (distance_1's comparative advantage turned on its side: upper and lower rooms); 1 run(s).
 # Seed-wise cross-play over seeds 0-5 (6x6 pairs), 20 episodes of 600 steps, as in thick_wall_1022.
 # Layouts and pools: jaxmarl/environments/overcooked_v3/layout_pools.py. Not committed.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: family-inversion-alert-every20-eval-unseen-map
 method: grid
 metric:

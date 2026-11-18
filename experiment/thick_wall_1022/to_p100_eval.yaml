@@ -1,7 +1,7 @@
 # Partition with a three-thick wall (3-3-3-1: one-cell doorway, the only hand-over point when closed), split_thick_0/1 (10-22, user). p = 100%.
 # Time-only RNN: cross-play over seeds 0-9, 2 kitchens = 2 runs.
 # Layouts appended to dynamic_layout_data.py, design in outputs/new_maps_1022/DESIGN.md. Not committed.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: bernoulli-hm50each-p100-time-only-eval-1020-thickwall-10seed
 method: grid
 metric:

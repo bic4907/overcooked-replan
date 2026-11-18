@@ -115,3 +115,63 @@ for kind, suffix in (("XP", ""), ("SP", "_sp")):
     for ext in ("png",):
         fig.savefig(os.path.join(OUT, f"paper_alert_stretch_sets{suffix}.{ext}"), dpi=300, bbox_inches="tight")
     print(os.path.join(OUT, f"paper_alert_stretch_sets{suffix}.png"))
+
+# 11-11 (user): the test plan of the test-only models (A + F, G; testonly_test) in the same form, their own colours
+# (a purple ramp, random 5-20 in dark orange), beside the A + B-E models on the same plan: paper_alert_stretch_testonly
+# (mean over the six sets) and paper_alert_stretch_sets_testonly (per set), XP and *_sp.
+COLORS_TO = ["#DADAEB", "#BCBDDC", "#9E9AC8", "#807DBA", "#54278F", "#A63603"]
+for cond in CONDS:
+    for set_ in SETS:
+        f = os.path.join(CACHE, cond, "testonly_test", set_, "agent_reward_episodes.json.gz")
+        if os.path.exists(f):
+            STRETCH[(cond, "testonly_test", set_)] = stretch_scores(f)
+VIEWS = [("test", "Test, trained on A + B-E", COLORS), ("testonly_test", "Test, trained on A + F, G (test only)", COLORS_TO)]
+for kind, suffix in (("XP", ""), ("SP", "_sp")):
+    fig, axes = plt.subplots(1, 2, figsize=(7.03, 2.0), sharey=True)
+    for ax, (plan, name, colors) in zip(axes, VIEWS):
+        for cond, cname, color in zip(CONDS, COND_NAMES, colors):
+            if all((cond, plan, s) in STRETCH for s in SETS):
+                ax.plot(STEP_X, np.mean([STRETCH[(cond, plan, s)][kind] for s in SETS], 0), "-o", color=color, ms=2.2,
+                        lw=1.0, label=cname)
+        ax.plot(STEP_X, np.mean([oracle["test"][s]["stretch"] for s in SETS], 0), "--", color="#30343B", lw=0.9,
+                label="Oracle")
+        ax.axvspan(75, 450, color="#F2E6D9", zorder=0, lw=0)
+        ax.set_title(name, fontsize=7.2, pad=2)
+        ax.set_xticks(range(0, 451, 150)); ax.set_xticks(range(0, 451, 75), minor=True); ax.set_xlim(0, 450)
+        ax.grid(which="both", axis="x", color="#DDE2E7", lw=0.65); ax.grid(axis="y", color="#DDE2E7", lw=0.65)
+        ax.set_axisbelow(True); ax.spines[["top", "right"]].set_visible(False)
+        ax.legend(ncol=4, fontsize=6.3, frameon=False, loc="upper center", bbox_to_anchor=(0.5, 1.5), handlelength=1.4,
+                  columnspacing=0.8)
+    axes[0].set_ylabel(f"Team points per 75 steps ({kind})")
+    fig.supxlabel("Step of the episode (test plan A F G F G F / A G F G F G; shaded: F, G)", fontsize=7.2, y=0.02)
+    fig.tight_layout(pad=0.3, w_pad=0.6)
+    fig.savefig(os.path.join(OUT, f"paper_alert_stretch_testonly{suffix}.png"), dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+    fig, axes = plt.subplots(2, 6, figsize=(7.03, 3.0), sharey=True, sharex=True)
+    for r, (plan, name, colors) in enumerate(VIEWS):
+        for c, (set_, sname) in enumerate(zip(SETS, SET_NAMES)):
+            ax = axes[r, c]
+            for cond, cname, color in zip(CONDS, COND_NAMES, colors):
+                if (cond, plan, set_) in STRETCH:
+                    ax.plot(STEP_X, STRETCH[(cond, plan, set_)][kind], "-o", color=color, ms=1.6, lw=0.8, label=cname)
+            ax.plot(STEP_X, oracle["test"][set_]["stretch"], "--", color="#30343B", lw=0.8, label="Oracle")
+            ax.axvspan(75, 450, color="#F2E6D9", zorder=0, lw=0)
+            ax.set_xticks(range(0, 451, 150), ["0", "150", "300", "450"]); ax.set_xticks(range(0, 451, 75), minor=True)
+            ax.set_xlim(0, 450)
+            ax.grid(which="both", axis="x", color="#DDE2E7", lw=0.5); ax.grid(axis="y", color="#DDE2E7", lw=0.5)
+            ax.set_axisbelow(True); ax.spines[["top", "right"]].set_visible(False); ax.tick_params(labelsize=6.0)
+            if r == 0:
+                ax.set_title(sname, fontsize=7.2, pad=3)
+            if c == 0:
+                ax.set_ylabel("A + B-E" if plan == "test" else "Test only", fontsize=7.2)
+    fig.supylabel(f"Team points per 75 steps ({kind})", fontsize=7.2, x=0.0)
+    fig.supxlabel("Step of the episode (test plan; shaded: F, G)", fontsize=7.2, y=0.0)
+    h0, l0 = axes[0, 0].get_legend_handles_labels(); h1, _ = axes[1, 0].get_legend_handles_labels()
+    fig.legend(h0[:-1] + h1, [f"{x} (A + B-E)" for x in l0[:-1]] + [f"{x} (test only)" for x in l0[:-1]] + ["Oracle"],
+               ncol=5, loc="upper center", bbox_to_anchor=(0.5, 1.12), frameon=False, handlelength=1.6, columnspacing=1.0,
+               fontsize=6.6)
+    fig.tight_layout(pad=0.4, w_pad=0.3, h_pad=0.5)
+    fig.savefig(os.path.join(OUT, f"paper_alert_stretch_sets_testonly{suffix}.png"), dpi=300, bbox_inches="tight")
+    plt.close(fig)
+print("testonly stretch figures written")

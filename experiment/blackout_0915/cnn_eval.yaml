@@ -2,7 +2,7 @@
 # The source project holds both the old outage kitchens (runs named
 # ...both_old...) and the Blackout pair copied in on 09-21; the evaluator takes
 # the latest run per seed, which is the Blackout one.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: ippo-cnn-blackout-0915-seedwise-xp
 method: grid
 metric:

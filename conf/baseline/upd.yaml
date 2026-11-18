@@ -1,0 +1,13 @@
+# @package _global_
+# UPD (arXiv 2508.06336, alg. 2) on the E3T path (baselines/BR/fcp_overcooked_v3.py):
+# the partner is the learner's current policy mixed with a random one, eps ~ U(0, 1),
+# a Dirichlet(1)-biased random policy with probability 0.5, per env and episode;
+# without UPD's partner model and variance buffer (the paper's 'w/o l').
+ALGORITHM: UPD
+UPD: true
+UPD_BIAS_PROB: 0.5
+UPD_DIRICHLET: 1.0
+E3T_COPY: 1.0
+LR: 0.00025
+ENT_COEF: 0.01
+GAE_LAMBDA: 0.95

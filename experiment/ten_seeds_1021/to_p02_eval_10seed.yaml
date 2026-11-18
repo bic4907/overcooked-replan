@@ -1,6 +1,6 @@
 # 10-seed top-up (10-21, user): every experiment goes to 10 seeds per cell. Time-only arm, p = 2%: cross-play over seeds 0-9, 7 kitchens = 7 runs.
 # Not committed; sweep IDs in SWEEPS.txt.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: bernoulli-hm50each-p02-time-only-eval-1020-10seed
 method: grid
 metric:

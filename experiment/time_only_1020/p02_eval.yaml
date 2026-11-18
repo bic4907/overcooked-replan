@@ -7,7 +7,7 @@
 # Six benchmark kitchens and distance_2, 6 seeds = 42 runs. Training config otherwise
 # identical to the alert-window arm.
 # Seed-wise cross-play, as the alert-window evals.
-program: baselines/IPPO/eval_crossplay_overcooked_v3.py
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
 name: bernoulli-hm50each-p02-time-only-eval-1020
 method: grid
 metric:

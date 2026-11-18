@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from baselines.IPPO.build_wandb_role_scenario_report import (
+from baselines.Eval.build_wandb_role_scenario_report import (
     DEFAULT_SWEEP,
     select_crossplay_matrix_run,
     select_training_video_run,

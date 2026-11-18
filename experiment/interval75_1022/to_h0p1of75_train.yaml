@@ -1,0 +1,45 @@
+# Change interval 75 (10-22, user: '0에 1/75 확률인것도').
+# h0p1of75: no still stretch, a change with probability 1/75 every step (every 75 steps on average,
+# memoryless). Three-thick-wall Partition kitchens split_thick_0/1, time-only arm, seeds 0-9. Not committed.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: bernoulli-h0-p1of75-time-only-rnn-1022-thickwall
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - split_thick_0
+      - split_thick_1
+  SEED:
+    values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  ARCHITECTURE:
+    value: rnn
+  ENV_KWARGS.layout_mode:
+    value: bernoulli_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-bernoulli-h0-p1of75-ippo-time-only-rnn-1022_train
+  WANDB_GROUP:
+    value: bernoulli_schedule
+  LAYOUT_REVISION:
+    value: bernoulli-h0-p1of75-time-only-1022
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.transition_alert_scope=time
+  - ++ENV_KWARGS.schedule_honeymoon_steps=0
+  - ++ENV_KWARGS.schedule_change_prob=0.0133333333
+  - ++ENV_KWARGS.schedule_still_after_change=true
+  - ${args_no_hyphens}
