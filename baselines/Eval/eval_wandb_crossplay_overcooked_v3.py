@@ -317,7 +317,7 @@ def _observation_config(run_config):
         ),
         **{
             key: env_kwargs[key]
-            for key in ("transition_countdown_scale", "pool_episode_plan")
+            for key in ("transition_countdown_scale", "pool_episode_plan", "pool_target_change")
             if env_kwargs.get(key) is not None
         },
     }

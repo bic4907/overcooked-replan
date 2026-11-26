@@ -14,7 +14,9 @@ behavior_rollouts.py. Per change (the step where the phase moves on), over the 7
   stay       share of the agents' actions that were "stay" (needs the action record)
   near_pick  share of pile pickups (onion, plate) made by the agent that was nearer the pile, by walking distance, when
              the picker last had empty hands -- the division of labour following the kitchen (Inversion swaps it)
-Printed per method / condition / plan / set and pair type, and written to data/behavior/metrics.json.
+Printed per method / condition / plan / set and pair type, and written to data/behavior/metrics.json; under "per_pair"
+(11-26, for tests over pairs) each pair's mean of the per-change metrics, {metric: {"i-j": [mean, n]}}.
+Methods: rnn, fcp (behavior_rollouts.py), single_ippo (the single-kitchen specialists, single_kitchen_eval.py --record).
     python results/family_sets_1103/scripts/behavior_metrics.py"""
 import glob, json, os
 from collections import defaultdict, deque
@@ -189,9 +191,9 @@ def episode_metrics(pos, dr, inv, phase, static, items, action=None):
 
 def summarise(path):
     b = dict(np.load(path)); names = b["phase_names"]  # one read per array (npz keys reload on access)
-    res = defaultdict(lambda: defaultdict(list))
+    res = defaultdict(lambda: defaultdict(list)); pair = defaultdict(lambda: defaultdict(list))
     for p in range(len(b["pairs"])):
-        typ = str(b["pair_type"][p])
+        typ = str(b["pair_type"][p]); name = "-".join(str(int(x)) for x in b["pairs"][p])
         for e in range(b["pos"].shape[1]):
             per, pre = episode_metrics(b["pos"][p, e], b["dir"][p, e], b["inv"][p, e], b["phase"][p, e],
                                        b["static"][p, e], b["items"][p, e],
@@ -203,8 +205,10 @@ def summarise(path):
                 letter = str(names[m["phase"]]).split(":")[1]
                 for k, v in m.items():
                     if k not in ("phase", "step", "n_pick"):
-                        res[typ][k].append(v); res[typ][f"{k}@{letter}"].append(v)
-    return {t: {k: (float(np.mean(v)), len(v)) for k, v in d.items()} for t, d in res.items()}
+                        res[typ][k].append(v); res[typ][f"{k}@{letter}"].append(v); pair[k][name].append(v)
+    out = {t: {k: (float(np.mean(v)), len(v)) for k, v in d.items()} for t, d in res.items()}
+    out["per_pair"] = {k: {n: (float(np.mean(v)), len(v)) for n, v in d.items()} for k, d in pair.items()}  # 11-26
+    return out
 
 
 if __name__ == "__main__":

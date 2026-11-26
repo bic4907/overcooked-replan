@@ -32,6 +32,28 @@ from jaxmarl.environments.overcooked_v3.utils import (
 )
 
 
+def _floor_rooms(static_objects: np.ndarray) -> np.ndarray:
+    """Room index per cell (-1 off the floor): 4-connected empty cells,
+    numbered in reading order."""
+    h, w = static_objects.shape
+    room = -np.ones((h, w), dtype=int)
+    count = 0
+    for y in range(h):
+        for x in range(w):
+            if static_objects[y, x] != StaticObject.EMPTY or room[y, x] >= 0:
+                continue
+            room[y, x] = count
+            stack = [(x, y)]
+            while stack:
+                cx, cy = stack.pop()
+                for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if (0 <= nx < w and 0 <= ny < h and room[ny, nx] < 0
+                            and static_objects[ny, nx] == StaticObject.EMPTY):
+                        room[ny, nx] = count
+                        stack.append((nx, ny))
+            count += 1
+    return room
+
 class OvercookedV3(OvercookedV3Base):
     """Overcooked V2-compatible environment whose map changes cyclically."""
 
@@ -60,6 +82,9 @@ class OvercookedV3(OvercookedV3Base):
         transition_warning_range=None,
         transition_countdown_scale=None,
         pool_episode_plan=None,
+        pool_target_change=None,
+        pool_single_kitchen=None,
+        pool_single_room_starts: bool = False,
         **kwargs,
     ):
         if transition_observer not in self.TRANSITION_OBSERVERS:
@@ -250,26 +275,70 @@ class OvercookedV3(OvercookedV3Base):
         # of its allowed changes (never the one in play), so no stretch
         # returns to A.
         self.pool_original_first_only = bool(pool_original_first_only)
+        # pool_target_change (11-19, user: specialists): the episode starts in
+        # another kitchen of the one pool map (its A or another allowed change,
+        # drawn uniformly, never the target) and changes once, at
+        # schedule_period, to the target change ("B" or "<map>:B") for the rest
+        # of the episode.
+        self.pool_target_change = pool_target_change
+        # pool_single_kitchen (11-24, user: single-kitchen specialists as an
+        # upper bound): the whole episode in one kitchen of the one pool map,
+        # "A" or a change ("B" or "<map>:B"); the kitchen never changes, so no
+        # alert comes (the countdown and mask channels stay in the observation,
+        # at 0).
+        self.pool_single_kitchen = pool_single_kitchen
         self._setup_pool(dynamic_layout, pool_maps, pool_transforms)
         if self.pool_original_first_only and not self.is_pool:
             raise ValueError("pool_original_first_only needs a layout pool")
+        if self.pool_target_change is not None and (
+            not self.is_pool or self.pool_original_first_only or pool_episode_plan is not None
+            or layout_mode != "periodic_schedule"
+        ):
+            raise ValueError(
+                "pool_target_change needs a layout pool under periodic_schedule, "
+                "without pool_original_first_only or pool_episode_plan"
+            )
+        if self.pool_single_kitchen is not None and (
+            not self.is_pool or self.pool_target_change is not None or pool_episode_plan is not None
+            or layout_mode != "periodic_schedule"
+        ):
+            raise ValueError(
+                "pool_single_kitchen needs a layout pool under periodic_schedule, "
+                "without pool_target_change or pool_episode_plan"
+            )
         if self.transition_warning_range is not None and not self.is_pool:
             raise ValueError("transition_warning_range needs a layout pool")
+        # pool_single_room_starts (11-25, user: in a kitchen split into rooms
+        # the two cooks start one in each room, not at random): when the single
+        # kitchen's spawn cells share a room while another room exists, agent 1
+        # starts instead on the floor cell of another room nearest its spawn
+        # (ties in reading order), the same in every episode.
+        if pool_single_room_starts:
+            if self.pool_single_kitchen is None or self.num_agents != 2:
+                raise ValueError("pool_single_room_starts needs pool_single_kitchen and two agents")
+            spawns = np.asarray(self.phase_agent_positions[self.pool_single_phase])
+            room = _floor_rooms(np.asarray(self.phase_static_objects[self.pool_single_phase]))
+            (x0, y0), (x1, y1) = spawns
+            if room.max() > 0 and room[y0, x0] == room[y1, x1]:
+                ys, xs = np.nonzero((room >= 0) & (room != room[y1, x1]))
+                best = np.argmin(np.abs(xs - x1) + np.abs(ys - y1))
+                self.phase_agent_positions = self.phase_agent_positions.at[
+                    self.pool_single_phase, 1
+                ].set(jnp.asarray([xs[best], ys[best]], dtype=jnp.int32))
         self._setup_episode_plan(dynamic_layout, pool_episode_plan)
 
-        if self.num_agents != 2:
-            raise ValueError(
-                "transition_observer requires the two-agent A/B environment"
-            )
-        self.transition_observer_mask = jnp.asarray(
-            {
+        if self.num_agents == 1:  # 11-20: the one-cook sets; "both" and "agent_0" both mean the cook
+            masks = {"none": (False,), "agent_0": (True,), "both": (True,)}
+        elif self.num_agents == 2:
+            masks = {
                 "none": (False, False),
                 "agent_0": (True, False),
                 "agent_1": (False, True),
                 "both": (True, True),
-            }[transition_observer],
-            dtype=jnp.bool_,
-        )
+            }
+        else:
+            raise ValueError("transition_observer requires one or two agents")
+        self.transition_observer_mask = jnp.asarray(masks[transition_observer], dtype=jnp.bool_)
 
     @staticmethod
     def _pool_names(value, what):
@@ -328,6 +397,34 @@ class OvercookedV3(OvercookedV3Base):
                 raise ValueError(f"No allowed change is left for pool map {name!r}")
             allowed.append((index, changes))
         widest = max(len(changes) for _, changes in allowed)
+        if self.pool_target_change is not None:
+            if len(allowed) != 1:
+                raise ValueError("pool_target_change needs exactly one pool map")
+            index, changes = allowed[0]
+            target = str(self.pool_target_change)
+            if ":" not in target:
+                target = f"{map_names[index]}:{target}"
+            names = list(dynamic_layout.map_transform_names[index])
+            if target not in names or starts[index] + 1 + names.index(target) not in changes:
+                raise ValueError(f"pool_target_change {target!r} is not an allowed change of {map_names[index]}")
+            self.pool_target_phase = starts[index] + 1 + names.index(target)
+            self.pool_target_previous = jnp.asarray(
+                [starts[index]] + [c for c in changes if c != self.pool_target_phase], dtype=jnp.int32
+            )
+        if self.pool_single_kitchen is not None:
+            if len(allowed) != 1:
+                raise ValueError("pool_single_kitchen needs exactly one pool map")
+            index, _ = allowed[0]
+            kitchen = str(self.pool_single_kitchen)
+            if ":" not in kitchen:
+                kitchen = f"{map_names[index]}:{kitchen}"
+            names = list(dynamic_layout.map_transform_names[index])
+            if kitchen == f"{map_names[index]}:A":
+                self.pool_single_phase = starts[index]
+            elif kitchen in names:
+                self.pool_single_phase = starts[index] + 1 + names.index(kitchen)
+            else:
+                raise ValueError(f"pool_single_kitchen {kitchen!r} is not a kitchen of {map_names[index]}")
         self.pool_map_names = tuple(map_names)
         self.pool_transform_vocab = tuple(transform_vocab)
         self.pool_allowed_maps = jnp.asarray([index for index, _ in allowed], dtype=jnp.int32)
@@ -365,7 +462,9 @@ class OvercookedV3(OvercookedV3Base):
             raise ValueError("pool_episode_plan needs a layout pool")
         from jaxmarl.environments.overcooked_v3.palette_layout_data import palette_splits
 
-        splits = palette_splits()
+        from jaxmarl.environments.overcooked_v3.solo_layout_data import solo_splits
+
+        splits = {**palette_splits(), **solo_splits()}
         table = []
         for index in np.asarray(self.pool_allowed_maps):
             name = self.pool_map_names[int(index)]
@@ -399,6 +498,13 @@ class OvercookedV3(OvercookedV3Base):
         drawn map's A after an even number, after an odd number one of its
         allowed changes, each drawn uniformly and on its own."""
         map_key, change_key = jax.random.split(key)
+        if self.pool_target_change is not None:
+            previous = self.pool_target_previous[
+                jax.random.randint(change_key, (), 0, self.pool_target_previous.shape[0])
+            ]
+            return jnp.where(jnp.arange(length) == 0, previous, self.pool_target_phase).astype(jnp.int32)
+        if self.pool_single_kitchen is not None:
+            return jnp.full((length,), self.pool_single_phase, dtype=jnp.int32)
         row = jax.random.randint(map_key, (), 0, self.pool_allowed_maps.shape[0])
         start = self.pool_map_starts[self.pool_allowed_maps[row]]
         draws = jax.random.randint(change_key, (length,), 0, self.pool_allowed_counts[row])
@@ -541,6 +647,10 @@ class OvercookedV3(OvercookedV3Base):
         not used: every episode changes at the same steps."""
         never = jnp.iinfo(jnp.int32).max
         changes = np.arange(self.schedule_period, self.max_steps, self.schedule_period)
+        if self.is_pool and self.pool_target_change is not None:
+            changes = changes[:1]
+        if self.is_pool and self.pool_single_kitchen is not None:
+            changes = changes[:0]
         return jnp.asarray(np.concatenate([changes, [never]]), dtype=jnp.int32)
 
     def _changes_so_far(self, step: jax.Array, ends) -> jax.Array:

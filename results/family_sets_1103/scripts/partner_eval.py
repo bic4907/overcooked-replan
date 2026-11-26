@@ -36,7 +36,11 @@ METHODS = {"rnn": ("train", lambda c: c.get("ALGORITHM") in (None, "IPPO") and _
            # PBT: member 0 of each run, as Carroll et al. evaluate (agent_idx 0)
            "pbt": ("pbt-train", lambda c: c.get("ALGORITHM") == "PBT", range(10), [0]),
            # MEP stage 2 (the population runs in the same project are ALGORITHM PP)
-           "mep": ("mep-train", lambda c: c.get("ALGORITHM") == "MEP", range(10), [0])}
+           "mep": ("mep-train", lambda c: c.get("ALGORITHM") == "MEP", range(10), [0]),
+           # 11-26 (user: H0 beside SK / SP / XP in the single-kitchen figure): IPPO trained on every kitchen, A + B-G
+           # (the pall runs ippo_rnn_palette_pool_all_<set>_seed<k>; named as their evaluation cache rnn-full)
+           "rnn-full": ("train_full", lambda c: c.get("ALGORITHM") in (None, "IPPO")
+                        and (c.get("ENV_KWARGS") or {}).get("layout") == "palette_pool_all", range(10), [0])}
 
 
 def runs_of(api, cond, method, set_):

@@ -28,7 +28,10 @@ from jaxmarl.wrappers.baselines import load_params  # noqa: E402
 HERE = "results/family_sets_1103"
 ACTIONS = {"right": 0, "down": 1, "left": 2, "up": 3, "stay": 4, "interact": 5}
 # method -> (train project suffix, layout the runs were trained on)
-METHODS = {"rnn": ("train", "palette_pool"), "fcp": ("fcp-train", None), "full": ("train_full", "palette_pool_all")}
+METHODS = {"rnn": ("train", "palette_pool"), "fcp": ("fcp-train", None), "full": ("train_full", "palette_pool_all"),
+           # 11-26 (user: SK against the same method on all kitchens): the all-kitchen FCP / E3T (fbrall / pe3all, not
+           # trained yet; E3T not run through this script before)
+           "fcp_full": ("fcp-train_full", "palette_pool_all"), "e3t_full": ("e3t-train_full", "palette_pool_all")}
 
 
 def runs_of(api, cond, method, set_):
@@ -40,7 +43,7 @@ def runs_of(api, cond, method, set_):
             continue
         if layout and env.get("layout") != layout:
             continue
-        if method == "fcp" and r.config.get("ALGORITHM") != "FCP":
+        if method in ("fcp", "fcp_full") and r.config.get("ALGORITHM") != "FCP":
             continue
         runs[int(r.config["SEED"])] = r
     return dict(sorted(runs.items()))

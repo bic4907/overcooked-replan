@@ -1,0 +1,21 @@
+# 11-19 (user): Partition 1 (split_2_family) B specialist for the partner high-level prediction check: 25 steps in A/C/D/E, then B for 75, alert 20, seeds 0-9
+program: outputs/monitor_scripts/sweep_job.sh
+name: specialist-split_2-B
+method: grid
+parameters:
+  job:
+    values:
+      - "spB_a20:split_2_family:0"
+      - "spB_a20:split_2_family:1"
+      - "spB_a20:split_2_family:2"
+      - "spB_a20:split_2_family:3"
+      - "spB_a20:split_2_family:4"
+      - "spB_a20:split_2_family:5"
+      - "spB_a20:split_2_family:6"
+      - "spB_a20:split_2_family:7"
+      - "spB_a20:split_2_family:8"
+      - "spB_a20:split_2_family:9"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

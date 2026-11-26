@@ -121,11 +121,13 @@ def make_train(config):
     group = num_envs // size
     zsc_w0 = config.get("ZSC_W0")
     if zsc_w0 is not None:
-        from baselines.ZSCEval.events import OLD_EVENTS, base_state, step_events
+        from baselines.ZSCEval.events import OLD_EVENTS, PREP_EVENTS, base_state, prep_events, prep_tables, step_events
 
         zsc_w0 = jnp.asarray([float(v) for v in str(zsc_w0).split(",")], dtype=jnp.float32)
-        if zsc_w0.shape[0] != len(OLD_EVENTS) + 1:
-            raise ValueError(f"ZSC_W0 needs {len(OLD_EVENTS)} event weights and the sparse weight")
+        # 11-20: a w0 of the preparation extension carries the two preparation events after OLD_EVENTS
+        zsc_prep = prep_tables(env.phase_static_objects) if zsc_w0.shape[0] == len(PREP_EVENTS) + 1 else None
+        if zsc_prep is None and zsc_w0.shape[0] != len(OLD_EVENTS) + 1:
+            raise ValueError(f"ZSC_W0 needs {len(OLD_EVENTS)} (or {len(PREP_EVENTS)}) event weights and the sparse weight")
         if size != 2 or self_play or pbt_interval > 0 or mep_alpha > 0:
             raise ValueError("ZSC_W0 trains a biased agent and its partner: PP_SIZE=2, no self-play, PBT or MEP")
 
@@ -276,6 +278,9 @@ def make_train(config):
                         jnp.stack([env_act[a] for a in env.agents], axis=1),
                         jnp.stack([info["individual_reward"][a] for a in env.agents], axis=1),
                     )  # [E, seats, events]
+                    if zsc_prep is not None:
+                        events = jnp.concatenate([events, jax.vmap(lambda a, b: prep_events(a, b, zsc_prep))(
+                            base_state(prev_env_state), base_state(env_state))], axis=-1)
                     # the step that ends an episode returns the reset state: no events across it
                     events = events * (1.0 - done["__all__"].astype(jnp.float32))[:, None, None]
                     biased_reward = (events @ zsc_w0[:-1] + zsc_w0[-1] * original_reward.T).T.reshape(-1)

@@ -28,6 +28,7 @@ viable when the pot still fits the recipe, and optimal when it keeps the best
 reachable soup's value (it stays viable, or was not).
 """
 
+import numpy as np
 import jax
 import jax.numpy as jnp
 
@@ -263,3 +264,94 @@ SET_W0 = {
     "distance_3_family": OLD_W0["random0_medium"],
     "outage_2_family": OLD_W0["open"],
 }
+
+
+# 11-20 (user): the cooperation-preparation extension (11-18: candidates with preparation events at {0, +20} beside
+# the original ones). Two events, counted once per agent at every change of kitchen, from the next kitchen's rooms
+# (its floor parted by its walls) -- the same rule on every map:
+#   PREP_ZONE   it stands in another room than its partner, and its room offers a station the partner's room lacks
+#               (claiming the part of the kitchen the pair will need);
+#   PREP_STOCK  it holds, or a counter by its room holds, an onion / a plate / a soup whose source (onion pile /
+#               plate pile / pot) its room lacks (stocking up before the change).
+PREP_EVENTS = OLD_EVENTS + ("PREP_ZONE", "PREP_STOCK")
+_SOURCES = 3  # onion pile, plate pile, pot
+_STATIONS = 4  # those and the serving tile
+
+
+def prep_tables(phase_static):
+    """Per phase [P, H, W] static grids -> (room [P, H, W] (-1 off the floor), has [P, R, 4] stations by room,
+    counter_room [P, H, W, R] counters next to room)."""
+    phase_static = np.asarray(phase_static)
+    p, h, w = phase_static.shape
+    rooms = -np.ones((p, h, w), dtype=np.int32)
+    count = 1
+    for k in range(p):
+        n = 0
+        for y in range(h):
+            for x in range(w):
+                if phase_static[k, y, x] != StaticObject.EMPTY or rooms[k, y, x] >= 0:
+                    continue
+                stack = [(x, y)]
+                rooms[k, y, x] = n
+                while stack:
+                    cx, cy = stack.pop()
+                    for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                        if 0 <= nx < w and 0 <= ny < h and phase_static[k, ny, nx] == StaticObject.EMPTY \
+                                and rooms[k, ny, nx] < 0:
+                            rooms[k, ny, nx] = n
+                            stack.append((nx, ny))
+                n += 1
+        count = max(count, n)
+    has = np.zeros((p, count, _STATIONS), dtype=bool)
+    counter_room = np.zeros((p, h, w, count), dtype=bool)
+    for k in range(p):
+        for y in range(h):
+            for x in range(w):
+                s = phase_static[k, y, x]
+                kind = {StaticObject.INGREDIENT_PILE_BASE: 0, StaticObject.PLATE_PILE: 1, StaticObject.POT: 2,
+                        StaticObject.GOAL: 3}.get(int(s))
+                for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    if 0 <= nx < w and 0 <= ny < h and rooms[k, ny, nx] >= 0:
+                        if kind is not None:
+                            has[k, rooms[k, ny, nx], kind] = True
+                        if s == StaticObject.WALL:
+                            counter_room[k, y, x, rooms[k, ny, nx]] = True
+    return jnp.asarray(rooms), jnp.asarray(has), jnp.asarray(counter_room)
+
+
+def _sources_needed(obj):
+    """[..., 3] which source makes obj: onion -> onion pile, empty plate -> plate pile, soup -> pot."""
+    onion, _, dish, soup = _kind(obj)
+    return jnp.stack([onion, dish, soup], axis=-1)
+
+
+def prep_events(prev, nxt, tables):
+    """[num_agents, 2] PREP_ZONE, PREP_STOCK of one transition (two agents), 1 on the step the kitchen changes."""
+    rooms, has, counter_room = tables
+    changed = prev.layout_index != nxt.layout_index
+    phase = nxt.layout_index
+    x, y = nxt.agents.pos.x.reshape(-1), nxt.agents.pos.y.reshape(-1)
+    room = rooms[phase, y, x]  # [2]
+    own = has[phase, jnp.maximum(room, 0)]  # [2, 4]
+    other = own[::-1]
+    zone = (room >= 0) & (room != room[::-1]) & jnp.any(own & ~other, axis=-1)
+    lacks = ~own[:, :_SOURCES]  # [2, 3]
+    held = jnp.any(_sources_needed(nxt.agents.inventory.reshape(-1)) & lacks, axis=-1)
+    dyn = nxt.grid[..., 1]
+    near = counter_room[phase][..., jnp.maximum(room, 0)]  # [H, W, 2]
+    on_counter = (rooms[phase] < 0)[..., None] & near & (dyn != 0)[..., None]
+    useful = jnp.any(_sources_needed(dyn)[..., None, :] & lacks[None, None], axis=-1)  # [H, W, 2]
+    stocked = jnp.any(on_counter & useful, axis=(0, 1))
+    stock = (room >= 0) & (held | stocked)
+    return (changed & jnp.stack([zone, stock], axis=-1)).astype(jnp.float32)
+
+
+# The templates with the two preparation events at {0, +20} (PREP_EVENTS order); only the candidates with a
+# preparation weight are trained anew (the rest are the original candidates).
+PREP_SET_W0 = {s: t[: t.rindex(",")] + ",[0:20],[0:20]" + t[t.rindex(","):] for s, t in SET_W0.items()}
+
+
+def prep_candidates(set_):
+    """The set's extension candidates: every w0 of its preparation template with a preparation weight (C_max 3)."""
+    n = len(OLD_EVENTS)
+    return [c for c in weight_candidates(PREP_SET_W0[set_], PREP_EVENTS) if c[n] or c[n + 1]]

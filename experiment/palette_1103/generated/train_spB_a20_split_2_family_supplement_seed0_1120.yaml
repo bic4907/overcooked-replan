@@ -1,0 +1,12 @@
+# 11-20: supplement of cut6xzgp, seed 0 (run mm23xhpv stopped: on worker07 it shared GPU0 with another run)
+program: outputs/monitor_scripts/sweep_job.sh
+name: specialist-split_2-B-supplement-seed0
+method: grid
+parameters:
+  job:
+    values:
+      - "spB_a20:split_2_family:0"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

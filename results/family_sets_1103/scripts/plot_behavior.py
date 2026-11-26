@@ -15,7 +15,14 @@ one line or bar per alert length (none, 5, 10, 15, 20, random 5-20), one map per
   handoff/, path_eff/, dead_face/   bars: the per-change metrics of behavior_metrics.py (data/behavior/metrics.json)
 Dots mark where each alert starts (not for the random alert); in the episode views solid lines are the changes and the
 unseen kitchens (train_test plan) are shaded.
-    METHOD=rnn PLAN=train_test PYTHONPATH=results/family_sets_1103/scripts python results/family_sets_1103/scripts/plot_behavior.py"""
+SINGLE_KITCHEN=1 (11-26, user: the single-kitchen specialists against the same method trained on the same kitchens,
+A + B-G, method by method): one line / bar per method instead of per alert length (alert 20, plan "all"), and
+three figures instead of two -- *_sp / *_xp: the method trained on every kitchen (behavior_rollouts.py --method full
+etc., data/behavior/alert-20/<FULL[m]>), its SP and its XP pairs; *_sk: its single-kitchen specialists
+(single_kitchen_eval.py --record, data/behavior/alert-20/single_<m>), SP pairs (no alert for them, so no dots). A method
+is drawn once both records exist. Written to single_kitchen_figures/behavior/<folder>/ (behavior/ is left as it is).
+    METHOD=rnn PLAN=train_test PYTHONPATH=results/family_sets_1103/scripts python results/family_sets_1103/scripts/plot_behavior.py
+    SINGLE_KITCHEN=1 PYTHONPATH=results/family_sets_1103/scripts python results/family_sets_1103/scripts/plot_behavior.py"""
 import json, os, textwrap
 import matplotlib
 matplotlib.use("Agg")
@@ -30,10 +37,31 @@ OUT = os.path.join(HERE, "behavior", METHOD, PLAN)
 CONDS = {"alert-00": ("No alert", "#C6DBEF", None), "alert-05": ("5 steps", "#9ECAE1", 5),
          "alert-10": ("10 steps", "#6BAED6", 10), "alert-15": ("15 steps", "#3182BD", 15),
          "alert-20": ("20 steps", "#08519C", 20), "alert-rd": ("Random 5-20", "#E6550D", None)}
+# 11-26: what one figure draws -- SERIES: key -> (legend label, colour); FIGS: file suffix -> per series key the
+# (condition folder, method folder, pair type, alert steps) of its records. By default the alert lengths of METHOD,
+# an XP and an SP figure.
+SERIES = {c: (n, col) for c, (n, col, _) in CONDS.items()}
+FIGS = {"xp": lambda c: (c, METHOD, "XP", CONDS[c][2]), "sp": lambda c: (c, METHOD, "SP", CONDS[c][2])}
+CONTEXT = {}  # file suffix -> what the figure's note names in brackets (default: method and plan)
+SINGLE = os.environ.get("SINGLE_KITCHEN") == "1"
+if SINGLE:  # 11-26 (user): per method, trained on every kitchen (SP, XP) and single-kitchen specialists (SK), alert 20
+    PLAN = "all"; OUT = os.path.join(HERE, "single_kitchen_figures", "behavior")  # 11-26 (user): B-G evenly
+    # method -> (label, colour as plot_baselines_1117.py, records of the all-kitchen runs, of the specialists); the
+    # all-kitchen FCP / E3T / UPD / PBT / MEP are recorded once trained (behavior_rollouts.py needs their projects then)
+    SK_METHODS = {"ippo": ("IPPO", "#2a78d6", "full", "single_ippo"), "fcp": ("FCP", "#eb6834", "fcp_full", "single_fcp"),
+                  "e3t": ("E3T", "#1A9E77", "e3t_full", "single_e3t"), "upd": ("UPD", "#7B4FB8", "upd_full", "single_upd"),
+                  "pbt": ("PBT", "#C2378B", "pbt_full", "single_pbt"), "mep": ("MEP", "#B08900", "mep_full", "single_mep")}
+    SK_METHODS = {m: v for m, v in SK_METHODS.items()
+                  if all(os.path.isdir(os.path.join(ROOT, "alert-20", f, PLAN)) for f in v[2:])}
+    SERIES = {m: v[:2] for m, v in SK_METHODS.items()}
+    FIGS = {"sp": lambda m: ("alert-20", SK_METHODS[m][2], "SP", 20), "xp": lambda m: ("alert-20", SK_METHODS[m][2], "XP", 20),
+            "sk": lambda m: ("alert-20", SK_METHODS[m][3], "SP", None)}
+    CONTEXT = {"sp": "SP, trained on A + B-G", "xp": "XP, trained on A + B-G", "sk": "SK, single-kitchen specialists"}
 SETS = [("split_2_family", "Partition 1"), ("split_3_family", "Partition 2"), ("outage_2_family", "Blackout 1"),
         ("outage_3_family", "Blackout 2"), ("distance_2_family", "Inversion 1"), ("distance_3_family", "Inversion 2")]
 PARTITION, BLACKOUT = SETS[:2], SETS[2:4]
 KITCHENS = ("A | train | F | train | G | train" if PLAN == "train_test" else
+            "A | five of B-G in a shuffled order" if PLAN == "all" else
             "A | B-E in a shuffled order | the first of them again")
 # change windows: steps before and after the change (the stock looks a whole stretch back, 11-10 user)
 # split: from 25 steps after the previous change to 25 after this one, against this change's rooms (11-10 user)
@@ -47,8 +75,8 @@ plt.rcParams.update({"font.family": "serif", "font.serif": ["Linux Libertine O",
                      "ytick.major.size": 2.5})
 
 
-def records(cond, s):
-    f = os.path.join(ROOT, cond, METHOD, PLAN, f"{s}.npz")
+def records(cond, method, s):
+    f = os.path.join(ROOT, cond, method, PLAN, f"{s}.npz")
     return dict(np.load(f)) if os.path.exists(f) else None  # one read per array (npz keys reload on access)
 
 
@@ -127,13 +155,14 @@ PLAN_NAME = {"train_test": "train + test plan", "train": "train plan", "test": "
 TYPE_NAME = {"SP": "SP (self-play)", "XP": "XP (cross-play)"}
 
 
-def header(fig, h_in, title, note, typ, bars=False):
-    """Title (what the figure shows), a one-line note, and the alert-length legend, above the panels."""
+def header(fig, h_in, title, note, fk, bars=False):
+    """Title (what the figure shows), a one-line note, and the alert-length (method) legend, above the panels."""
     # 11-10 (user): no big title on top -- the note says what the figure is
-    fig.text(0.5, 1.0 + 0.9 / h_in, textwrap.fill(f"{title} ({METHOD_NAME}, {PLAN_NAME}). {note}", 130), ha="center",
+    context = CONTEXT.get(fk, f"{METHOD_NAME}, {PLAN_NAME}")
+    fig.text(0.5, 1.0 + 0.9 / h_in, textwrap.fill(f"{title} ({context}). {note}", 130), ha="center",
              va="center", fontsize=6.9, color="#5F6368")
-    h = [plt.Rectangle((0, 0), 1, 1, color=c) if bars else plt.Line2D([0], [0], color=c, lw=1.4) for _, c, _ in CONDS.values()]
-    fig.legend(h, [n for n, _, _ in CONDS.values()], ncol=6, loc="upper center",
+    h = [plt.Rectangle((0, 0), 1, 1, color=c) if bars else plt.Line2D([0], [0], color=c, lw=1.4) for _, c in SERIES.values()]
+    fig.legend(h, [n for n, _ in SERIES.values()], ncol=max(6, len(SERIES)) if not SINGLE else len(SERIES), loc="upper center",
                bbox_to_anchor=(0.5, 1.0 + 0.55 / h_in), frameon=False, handlelength=1.4, columnspacing=1.0)
 
 
@@ -145,13 +174,19 @@ def label(ax, text):
 def lines(folder, name, key, sets, ylabel, title, note, k=1, episode=False):
     os.makedirs(os.path.join(OUT, folder), exist_ok=True)
     x = None if episode else np.arange(-WINDOW[key][0], WINDOW[key][1])
-    for typ in ("XP", "SP"):
+    top = None
+    if SINGLE:  # 11-26 (user: "y축 스케일을 통일"): one y range for the SK / SP / XP figures and all their rows
+        vals = [smooth(np.nanmean(v, 0), k) for fk, src in FIGS.items() for s, _ in sets for sk in SERIES
+                for v in [D.get(src(sk)[:2] + (s,), {}).get(src(sk)[2], {}).get(key)] if v is not None and len(v)]
+        top = 1.05 * max((np.nanmax(y) for y in vals), default=0) or None
+    for fk, src in FIGS.items():
         h_in = 1.6 * len(sets) + 0.5
         fig, axes = plt.subplots(len(sets), 1, figsize=(7.03, h_in), sharex=True, squeeze=False)
         drawn = False
         for ax, (s, sname) in zip(axes[:, 0], sets):
-            for cond, (cname, col, warn) in CONDS.items():
-                v = D.get((cond, s), {}).get(typ, {}).get(key)
+            for sk, (cname, col) in SERIES.items():
+                cond, method, typ, warn = src(sk)
+                v = D.get((cond, method, s), {}).get(typ, {}).get(key)
                 if v is None or not len(v):
                     continue
                 with np.errstate(all="ignore"), np.testing.suppress_warnings() as sup:
@@ -172,7 +207,7 @@ def lines(folder, name, key, sets, ylabel, title, note, k=1, episode=False):
                         if 0 <= i < len(xs) and np.isfinite(ys[i]):
                             ax.plot(xs[i], ys[i], "o", ms=3.0 if episode else 5.0, color=col, mec="none", zorder=2)  # with its line
             if episode:
-                if PLAN == "train_test":  # the unseen kitchens F and G (3rd and 5th stretch)
+                if PLAN == "train_test" and not SINGLE:  # the unseen kitchens F and G (3rd and 5th stretch)
                     for a0 in (150, 300):
                         ax.axvspan(a0, a0 + 75, color="#F2E6D9", lw=0, zorder=0)
                 for c in range(75, 450, 75):
@@ -183,44 +218,54 @@ def lines(folder, name, key, sets, ylabel, title, note, k=1, episode=False):
                 ax.axvline(0, color="#5F6368", lw=0.7)
                 ax.axvline(-25, color="#98A1AA", lw=0.6)  # 11-10 (user): a line 25 steps before too
                 ax.set_xticks(range(-75, 76, 25)); ax.set_xlim(x[0] - 1, x[-1] + 1)
-            style(ax); ax.set_ylabel(ylabel, fontsize=7.2); label(ax, f"{sname} · {typ}")
+            style(ax); ax.set_ylabel(ylabel, fontsize=7.2); label(ax, f"{sname} · {fk.upper()}")
+            if top:
+                ax.set_ylim(0, top)
         if not drawn:
             plt.close(fig); continue
         axes[-1, 0].set_xlabel("Episode step" if episode else "Steps from the change")
-        header(fig, h_in, title, note, typ)
+        header(fig, h_in, title, note, fk)
         fig.tight_layout()
-        fig.savefig(os.path.join(OUT, folder, f"{name}_{typ.lower()}.png"), dpi=300, bbox_inches="tight"); plt.close(fig)
+        fig.savefig(os.path.join(OUT, folder, f"{name}_{fk}.png"), dpi=300, bbox_inches="tight"); plt.close(fig)
 
 
 def bars(folder, key, sets, ylabel, title, note):
     os.makedirs(os.path.join(OUT, folder), exist_ok=True)
-    for typ in ("XP", "SP"):
+    top = None
+    if SINGLE:  # 11-26 (user: "y축 스케일을 통일"): one y range for the SK / SP / XP bar figures
+        vals = [v[0] for fk, src in FIGS.items() for s, _ in sets for sk in SERIES
+                for v in [M.get(f"{src(sk)[1]}/{src(sk)[0]}/{PLAN}/{s}", {}).get(src(sk)[2], {}).get(key)] if v]
+        top = 1.08 * max(vals, default=0) or None
+    for fk, src in FIGS.items():
         h_in = 2.0
         fig, ax = plt.subplots(figsize=(7.03 if len(sets) > 2 else 3.5, h_in))
-        w = 0.8 / len(CONDS); drawn = False
+        w = 0.8 / max(len(SERIES), 6 if SINGLE else 1); drawn = False  # 11-26: methods as wide as six alert bars
         for i, (s, sname) in enumerate(sets):
-            for j, (cond, (cname, col, _)) in enumerate(CONDS.items()):
-                v = M.get(f"{METHOD}/{cond}/{PLAN}/{s}", {}).get(typ, {}).get(key)
+            for j, (sk, (cname, col)) in enumerate(SERIES.items()):
+                cond, method, typ, _ = src(sk)
+                v = M.get(f"{method}/{cond}/{PLAN}/{s}", {}).get(typ, {}).get(key)
                 if v:
-                    ax.bar(i + (j - (len(CONDS) - 1) / 2) * w, v[0], w * 0.9, color=col, zorder=2); drawn = True
+                    ax.bar(i + (j - (len(SERIES) - 1) / 2) * w, v[0], w * 0.9, color=col, zorder=2); drawn = True
         if not drawn:
             plt.close(fig); continue
         ax.set_xticks(range(len(sets)), [n for _, n in sets]); ax.set_ylabel(ylabel)
         style(ax); ax.grid(axis="x", visible=False)
-        header(fig, h_in, title, note, typ, bars=True)
+        if top:
+            ax.set_ylim(0, top)
+        header(fig, h_in, title, note, fk, bars=True)
         fig.tight_layout()
-        fig.savefig(os.path.join(OUT, folder, f"bars_{typ.lower()}.png"), dpi=300, bbox_inches="tight"); plt.close(fig)
+        fig.savefig(os.path.join(OUT, folder, f"bars_{fk}.png"), dpi=300, bbox_inches="tight"); plt.close(fig)
 
 
 D = {}
-for cond in CONDS:
+for cond, method in {src(sk)[:2] for src in FIGS.values() for sk in SERIES}:
     for s, _ in SETS:
-        b = records(cond, s)
+        b = records(cond, method, s)
         if b is not None:
-            D[(cond, s)] = series(b)
+            D[(cond, method, s)] = series(b)
 M = json.load(open(os.path.join(ROOT, "metrics.json")))
 
-EP = (f"Lines: kitchen changes ({KITCHENS}){'; shaded: unseen kitchens' if PLAN == 'train_test' else ''}; "
+EP = (f"Lines: kitchen changes ({KITCHENS}){'; shaded: unseen kitchens' if PLAN == 'train_test' and not SINGLE else ''}; "
       "dots: alert starts.")
 CH = "Every change lined up at step 0 (grey line: 25 steps before); dots: alert starts."
 lines("points", "episode", "ep_points", SETS, "Points / step", "Team points over the episode", EP + " Mean of the next 20 steps.", k=-20,

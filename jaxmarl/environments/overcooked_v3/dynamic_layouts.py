@@ -101,9 +101,9 @@ class DynamicLayout:
         first = phases[0]
         first_shape = first.layout.static_objects.shape
         num_agents = len(first.agent_positions)
-        if num_agents != 2:
+        if num_agents not in (1, 2):  # 11-20: one cook for the solo sets
             raise ValueError(
-                f"Phase 0 must contain exactly two agents; found {num_agents}"
+                f"Phase 0 must contain one or two agents; found {num_agents}"
             )
 
         for phase_index, phase in enumerate(phases):
@@ -418,3 +418,6 @@ layout_pools.register_loto_pools()
 
 # The palette sets of 10-27 (layout_pools, palette_layout_data), after those.
 layout_pools.register_palette_pools()
+
+# The one-cook sets of 11-17 (layout_pools, solo_layout_data), after those.
+layout_pools.register_solo_pools()

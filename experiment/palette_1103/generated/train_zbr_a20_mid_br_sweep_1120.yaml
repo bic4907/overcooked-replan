@@ -1,0 +1,61 @@
+# 11-20: ZSC-Eval best responses to the mid checkpoints of the 10 selected candidates per set (baselines/ZSCEval/select_partners.py, train_test pair evaluation); distance_3_family follows in its own sweep once its last two candidates are in
+program: outputs/monitor_scripts/sweep_job.sh
+name: zsc-eval-mid-br
+method: grid
+parameters:
+  job:
+    values:
+      - "zbr_a20:split_2_family:3"
+      - "zbr_a20:split_2_family:7"
+      - "zbr_a20:split_2_family:14"
+      - "zbr_a20:split_2_family:22"
+      - "zbr_a20:split_2_family:25"
+      - "zbr_a20:split_2_family:26"
+      - "zbr_a20:split_2_family:27"
+      - "zbr_a20:split_2_family:30"
+      - "zbr_a20:split_2_family:48"
+      - "zbr_a20:split_2_family:52"
+      - "zbr_a20:split_3_family:5"
+      - "zbr_a20:split_3_family:14"
+      - "zbr_a20:split_3_family:25"
+      - "zbr_a20:split_3_family:30"
+      - "zbr_a20:split_3_family:32"
+      - "zbr_a20:split_3_family:33"
+      - "zbr_a20:split_3_family:35"
+      - "zbr_a20:split_3_family:41"
+      - "zbr_a20:split_3_family:45"
+      - "zbr_a20:split_3_family:53"
+      - "zbr_a20:outage_2_family:2"
+      - "zbr_a20:outage_2_family:4"
+      - "zbr_a20:outage_2_family:5"
+      - "zbr_a20:outage_2_family:12"
+      - "zbr_a20:outage_2_family:14"
+      - "zbr_a20:outage_2_family:20"
+      - "zbr_a20:outage_2_family:29"
+      - "zbr_a20:outage_2_family:30"
+      - "zbr_a20:outage_2_family:49"
+      - "zbr_a20:outage_2_family:50"
+      - "zbr_a20:outage_3_family:11"
+      - "zbr_a20:outage_3_family:14"
+      - "zbr_a20:outage_3_family:16"
+      - "zbr_a20:outage_3_family:17"
+      - "zbr_a20:outage_3_family:23"
+      - "zbr_a20:outage_3_family:24"
+      - "zbr_a20:outage_3_family:30"
+      - "zbr_a20:outage_3_family:37"
+      - "zbr_a20:outage_3_family:39"
+      - "zbr_a20:outage_3_family:46"
+      - "zbr_a20:distance_2_family:2"
+      - "zbr_a20:distance_2_family:7"
+      - "zbr_a20:distance_2_family:11"
+      - "zbr_a20:distance_2_family:14"
+      - "zbr_a20:distance_2_family:19"
+      - "zbr_a20:distance_2_family:30"
+      - "zbr_a20:distance_2_family:36"
+      - "zbr_a20:distance_2_family:46"
+      - "zbr_a20:distance_2_family:47"
+      - "zbr_a20:distance_2_family:53"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

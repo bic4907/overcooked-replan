@@ -121,9 +121,10 @@ def main():
             d = {s: partner(m, "random", plan, s) for s in sets}
             data[(m, "random", plan)] = over_sets(d)
             per_set_means[(m, "random", plan)] = {s: float(np.mean(list(v.values()))) for s, v in d.items() if v}
-        d = {s: partner(m, "h0", "train_test", s) for s in sets}
-        data[(m, "H0", "train_test")] = over_sets(d)
-        per_set_means[(m, "H0", "train_test")] = {s: float(np.mean(list(v.values()))) for s, v in d.items() if v}
+            # 11-20 (user): with H0 on train only and test only too (evaluated 11-17 to 11-20)
+            d = {s: partner(m, "h0", plan, s) for s in sets}
+            data[(m, "H0", plan)] = over_sets(d)
+            per_set_means[(m, "H0", plan)] = {s: float(np.mean(list(v.values()))) for s, v in d.items() if v}
     ref = {}
     for who in ("h0", "br"):
         f = lambda s: os.path.join(HERE, "data", "partner_eval", "h0", who, "alert-20", "train_test", f"{s}.json")
@@ -139,7 +140,7 @@ def main():
         return dict(zip(ms, holm(np.array(ps)))) if ps else {}
 
     # scripted partners per set: BR x BR from the GREEDY round-2 cells (every plan), BR x H0 and H0 x H0 from the H0
-    # JSONs (train + test only, where H0 was evaluated)
+    # JSONs (every plan)
     g2 = json.load(open("outputs/oracle/improve_1116_greedy_r2_tests.json"))["cells"]
     cells = json.load(open("outputs/oracle/improve_1116_sel_tg.json"))["cells"]   # the 11-16 improved ORACLE
     pal = {"split_2_family": "partition_1", "split_3_family": "partition_2", "outage_2_family": "blackout_1",
@@ -160,7 +161,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     # 11-17 (user): SP, XP and with H0 in one graph, as zoo_a20_mean drew them (SP hatched, XP solid, the third dotted),
     # ORACLE dashed, no significance stars, no PBT for now, BR (heuristic) and H0 beside the methods; the train + test
-    # plan first, then train only and test only (H0 was evaluated on train + test only)
+    # plan first, then train only and test only
     DRAWN = list(METH)  # PBT / MEP appear once their six sets are evaluated (11-17, user: PBT not drawn for now)
     DRAWN = [m for m in DRAWN if m not in ("pbt", "mep") or all(per_set_means[(m, "XP", "train_test")].get(s) for s in sets)]
     KINDS = (("SP", "hatch"), ("XP", "solid"), ("H0", "dot"))
@@ -188,7 +189,7 @@ def main():
               plt.Rectangle((0, 0), 1, 1, facecolor="#5F6368", edgecolor="#5F6368", ls=":", alpha=0.75),
               plt.Line2D([0], [0], color="#5F6368", ls="--", lw=0.8)]
     # with H0 = the mean of the two seats (11-17, user; not written in the figure)
-    names = ["SP (with itself)", "XP (same method, other seeds)", "With H0", "Oracle"]
+    names = ["SP", "XP", "H0", "Oracle"]  # 11-24 (user): short labels
     for old in os.listdir(OUT):
         if old.startswith("summary_1117_"):
             os.remove(os.path.join(OUT, old))
@@ -212,7 +213,7 @@ def main():
         fig, ax = plt.subplots(figsize=(7.03, 2.4))
         draw(ax, ms, lambda m, k: data.get((m, k, plan)))
         ax.axhline(np.mean(list(oracle.values())), color="#5F6368", ls="--", lw=0.8, zorder=1.8)
-        ax.set_ylabel(f"Episode return, {PLAN_NAME[plan]}\n(alert 20, mean over the six sets)")
+        ax.set_ylabel(f"Score ({PLAN_NAME[plan]})")
         fig.legend(legend, names, ncol=4, loc="upper center", bbox_to_anchor=(0.5, 1.07), frameon=False)
         fig.tight_layout(); fig.savefig(os.path.join(OUT, f"summary_1117_mean{suffix}.png"), dpi=300, bbox_inches="tight")
         plt.close(fig)
@@ -225,20 +226,20 @@ def main():
             ax.axhline(oracle[s], color="#5F6368", ls="--", lw=0.8, zorder=1.8)
             ax.set_title(name, fontsize=7.2, color="#30343B", loc="left")
         for ax in axes[:, 0]:
-            ax.set_ylabel(f"Episode return ({PLAN_NAME[plan]})")
+            ax.set_ylabel(f"Score ({PLAN_NAME[plan]})")
         fig.legend(legend, names, ncol=4, loc="upper center", bbox_to_anchor=(0.5, 1.02), frameon=False)
         fig.tight_layout(); fig.savefig(os.path.join(OUT, f"summary_1117_sets{suffix}.png"), dpi=300, bbox_inches="tight")
         plt.close(fig)
         # (11-17, user: no separate figure per set)
     ref["oracle"] = oracle_by_plan
-    methods = [m for m in METH if m not in ("br", "h0", "pbt")]
+    methods = [m for m in METH if m not in ("br", "h0")]  # 11-20: PBT too, now at 10 seeds
 
     summary = {f"{m}|{k}|{p}": (None if v is None else {"mean": float(v.mean()), "ci95": float(ci95(v)), "n": int(len(v))})
                for (m, k, p), v in data.items()}
     summary["ref"] = ref
     summary["per_set"] = {f"{m}|{k}|{p}": v for (m, k, p), v in per_set_means.items()}
     summary["tests_vs_rnn"] = {f"{k}|{p}": {m: float(q) for m, q in test_row(k, p, methods).items()}
-                               for k in ("XP", "SP", "random") for p in PLANS} | {"H0|train_test": {m: float(q) for m, q in test_row("H0", "train_test", methods).items()}}
+                               for k in ("XP", "SP", "random", "H0") for p in PLANS}
     json.dump(summary, open(os.path.join(HERE, "data", "baselines_1117.json"), "w"), indent=1)
     for k, v in summary.items():
         if "|" in k and isinstance(v, dict) and "mean" in v:

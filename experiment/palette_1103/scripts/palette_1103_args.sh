@@ -6,7 +6,28 @@
 # Sets PAL_ARGS (the training script's arguments) and PROJECT. Each method's hyperparameters are conf/baseline/<method>.yaml
 # (+baseline=...; 11-18, user: keep them in the repo); the experiment's names, paths and step budgets stay here.
 pal_args() {
-  local kind=${1%%_*} cond=${1#*_} set_=$2 seed=$3 obs=both warn=20 range="" name layout=palette_pool tag=""
+  local kind=${1%%_*} cond=${1#*_} set_=$2 seed=$3 obs=both warn=20 range="" name layout=palette_pool tag="" full="" kitchen=""
+  # 11-24 (user: every baseline also trained on all kitchens of a set, train + test): <kind>all = that kind on the full
+  # pool (palette_pool_all, A + B-G) -- fpopall / fbrall (FCP), pe3all (E3T), pudall (UPD), pbtall (PBT), mppall / mbrall
+  # (MEP); pall (IPPO, 11-06) stays as it is. Each in its kind's project with _full appended (as pall), group
+  # palette_1103_full-..., checkpoints under saves/palette_1103/full-<c>/ or saves/palette_1103_fcp_full/<c>/.
+  case $kind in fpopall|fbrall|pe3all|pudall|pbtall|mppall|mbrall) full=1; kind=${kind%all} ;; esac
+  # 11-24 (user: single-kitchen specialists as an upper bound): sk<m> trains on ONE kitchen of a set for the whole
+  # episode (ENV_KWARGS.pool_single_kitchen: no change, so no alert; the alert channels stay, at 0), set given as
+  # <set>-<K> (K = A..G): skp (IPPO), skfp (FCP population, seeds 10-14), skfb (FCP best response to that kitchen's
+  # five population runs, seeds 0-4), ske (E3T); 450 steps, 3e7 steps a kitchen, project ...-<c>-single-train.
+  # 11-25 (user: half the steps -- one kitchen already gets 7x the time of the pooled runs -- and in a kitchen split into
+  # rooms the two cooks start one in each room): <sk kind>15 = the same at 1.5e7 steps (shaping to 7.5e6), with
+  # ENV_KWARGS.pool_single_room_starts, project ...-<c>-single15m-train, checkpoints under saves/palette_1103_single15m.
+  # 11-25 (user, after the shaping check -- the pooled runs still learn after 1.5e7: "학습 길이는 기존으로"): <sk kind>30 =
+  # 3e7 steps (shaping to 1.5e7) with the room starts, project ...-<c>-single30m-train, saves/palette_1103_single30m.
+  local half="" rooms=""
+  case $kind in skp15|skfp15|skfb15|ske15) half=1; rooms=15m; kind=${kind%15} ;; skp30|skfp30|skfb30|ske30) rooms=30m; kind=${kind%30} ;; esac
+  case $kind in skp|skfp|skfb|ske)
+    kitchen=${set_##*-}; set_=${set_%-*}
+    case $kitchen in [A-G]) ;; *) return 1 ;; esac
+    [ "$set_" != "$2" ] || return 1 ;;
+  esac
   case $cond in
     a0) obs=none; name=alert-00 ;;
     a5|a10|a15|a20) warn=${cond#a}; name=alert-$(printf %02d $warn) ;;
@@ -15,7 +36,7 @@ pal_args() {
   esac
   # 11-06 (user): pall = the full pool, trained on A + all six changes B-G (palette_pool_all), in the condition's projects
   # with _full appended (user), group full-<c>.
-  case $kind in pal|fpop|fbr|fbs|fzr|pcn|ppp|pe3|mpp|mbr|pud|pbt|zbc) ;; pto) layout=palette_pool_unseen; tag=testonly- ;; pall) layout=palette_pool_all; tag=full- ;; *) return 1 ;; esac
+  case $kind in pal|fpop|fbr|fbs|fzr|pcn|ppp|pe3|mpp|mbr|pud|pbt|zbc|zbp|zbr|zbq|sp[B-G]|skp|skfp|skfb|ske) ;; solo) layout=solo_pool ;; pto) layout=palette_pool_unseen; tag=testonly- ;; pall) layout=palette_pool_all; tag=full- ;; *) return 1 ;; esac
   # 11-03 (user): one train / eval project per alert condition; the test-only models share it (group testonly-<c>).
   PROJECT=overcooked-v3-palette-1103-$name-train
   # 11-06 (user): the Blackout 2 map tests (sets outage_3_maptest[_swap]) go to their own *_maptest projects.
@@ -131,5 +152,93 @@ c = weight_candidates(SET_W0['$set_']); print(','.join(repr(float(v)) for v in c
       PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_$name /WANDB_GROUP=palette_1103_zsc-candidates-$name }"
       PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=saves/palette_1103_zsc/$name/candidates}"
       PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT} +baseline=zsc_candidate '++ZSC_W0=\"$w0\"'" ;;
+    # 11-20 (user 11-18, 11-20): the preparation extension -- candidate <seed> of the set's preparation candidates
+    # (events.py prep_candidates: the template with PREP_ZONE / PREP_STOCK at {0, +20}, a preparation weight on, C_max 3;
+    # 34 a set), as zbc otherwise; run zsc_prep_rnn_<set>_cand<k>, checkpoints under candidates_prep.
+    zbp) PROJECT=overcooked-v3-palette-1103-$name-zsceval-train; PAL_PROG=baselines/Population/pp_overcooked_v3.py
+      local w0
+      w0=$(${PYTHON:-python} -c "import sys; sys.path.insert(0, '.'); from baselines.ZSCEval.events import prep_candidates
+c = prep_candidates('$set_'); print(','.join(repr(float(v)) for v in c[$seed]))" 2>/dev/null | tail -1) || return 1
+      case $w0 in *,*) ;; *) echo "pal_args: no ZSC-Eval preparation candidate $seed for $set_" >&2; return 1 ;; esac
+      PAL_ARGS="${PAL_ARGS/ENV_KWARGS.layout=palette_pool /ENV_KWARGS.layout=palette_pool_all }"
+      PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_$name /WANDB_GROUP=palette_1103_zsc-prep-candidates-$name }"
+      PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=saves/palette_1103_zsc/$name/candidates_prep}"
+      PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT} +baseline=zsc_candidate '++ZSC_W0=\"$w0\"' \
+RUN_NAME=zsc_prep_rnn_${set_}_cand$seed" ;;
+    # 11-20: ZSC-Eval's best response (zbr) to the mid checkpoint of selected candidate <seed> of the set
+    # (baselines/ZSCEval/select.py), on the full pool as the candidates; sweep_job.sh fetches the candidate's picked
+    # folder (artifact zsc-candidate-<set>-seed<k>) first. Own group in ...-<c>-zsceval-train.
+    zbr) PROJECT=overcooked-v3-palette-1103-$name-zsceval-train; PAL_PROG=baselines/BR/fcp_overcooked_v3.py
+      local Z=saves/palette_1103_zsc/$name/candidates/picked/palette_pool_all_rnn_${set_}_seed$seed mid
+      mid=$(sed -n 's/.*"mid": "\([^"]*\)".*/\1/p' $Z/zsc_pick.json 2>/dev/null)
+      PAL_ARGS="${PAL_ARGS/ENV_KWARGS.layout=palette_pool /ENV_KWARGS.layout=palette_pool_all }"
+      PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_$name /WANDB_GROUP=palette_1103_zsc-br-$name }"
+      PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=saves/palette_1103_zsc/$name/br}"
+      PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT} +baseline=zsc_br \
+'++FCP.population_checkpoints=[$Z/${mid:-MID_NOT_FETCHED}.safetensors]' RUN_NAME=zsc_br_rnn_${set_}_cand$seed" ;;
+    # 11-20: the same best response to the mid checkpoint of preparation candidate <seed> of the set (zbp), for the
+    # extended population (selection_prep/); sweep_job.sh fetches its picked folder (zsc-prep-candidate-<set>-seed<k>).
+    zbq) PROJECT=overcooked-v3-palette-1103-$name-zsceval-train; PAL_PROG=baselines/BR/fcp_overcooked_v3.py
+      local Z=saves/palette_1103_zsc/$name/candidates_prep/picked/palette_pool_all_rnn_${set_}_seed$seed mid
+      mid=$(sed -n 's/.*"mid": "\([^"]*\)".*/\1/p' $Z/zsc_pick.json 2>/dev/null)
+      PAL_ARGS="${PAL_ARGS/ENV_KWARGS.layout=palette_pool /ENV_KWARGS.layout=palette_pool_all }"
+      PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_$name /WANDB_GROUP=palette_1103_zsc-br-prep-$name }"
+      PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=saves/palette_1103_zsc/$name/br_prep}"
+      PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT} +baseline=zsc_br \
+'++FCP.population_checkpoints=[$Z/${mid:-MID_NOT_FETCHED}.safetensors]' RUN_NAME=zsc_br_prep_rnn_${set_}_cand$seed" ;;
+    # 11-19 (user): a specialist of one change (sp<letter>, e.g. spB) for checking whether a partner's high-level play can
+    # be read off: RNN self-play, each episode 25 steps in another kitchen of the set (A or another training change,
+    # drawn uniformly, never the target; cooks placed at random within its rooms) and then 75 in the target, the alert
+    # on for the 20 steps before the change; own project ...-<c>-specialist-train.
+    sp[B-G]) PROJECT=overcooked-v3-palette-1103-$name-specialist-train
+      PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_$name /WANDB_GROUP=palette_1103_specialist-$name }"
+      PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=saves/palette_1103/$name/specialist}"
+      PAL_ARGS="${PAL_ARGS/schedule_period=75/schedule_period=25}"
+      PAL_ARGS="${PAL_ARGS/pool_original_first_only=true/pool_original_first_only=false}"
+      PAL_ARGS="${PAL_ARGS/ENV_KWARGS.max_steps=450 RECORD_MAX_STEPS=450/ENV_KWARGS.max_steps=100 RECORD_MAX_STEPS=100}"
+      PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT} \
+++ENV_KWARGS.pool_target_change=${kind#sp} ENV_KWARGS.random_agent_positions=true \
+RUN_NAME=specialist_rnn_${set_}_${kind#sp}_seed$seed" ;;
+    # 11-20 (user 11-17, WORK_QUEUE 5): one cook on the solo sets (solo_layout_data: solo_split / solo_outage /
+    # solo_distance), A + B-E trained, F, G held out, as the palette runs otherwise (ABBBBB, 450 steps); own project
+    # overcooked-v3-solo-1120-<c>-train. Run name from the script: ippo_rnn_solo_pool_<set>_seed<k>.
+    solo) PROJECT=overcooked-v3-solo-1120-$name-train
+      PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_$name /WANDB_GROUP=solo_1120_$name }"
+      PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=saves/solo_1120/$name/rnn}"
+      PAL_ARGS="${PAL_ARGS/LAYOUT_REVISION=palette-1103-traintest/LAYOUT_REVISION=solo-1120}"
+      PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT}" ;;
+    # 11-24: the single-kitchen specialists (above). One project for the four kinds, a group each; checkpoints per kitchen
+    # under saves/palette_1103_single/<c>/<method>/<K> (the folders keep the usual palette_pool_all_rnn_<set>_seed<k>
+    # names); run names carry set, kitchen and seed. The FCP best response trains against the three partners (update 0,
+    # half return, final) of each of the kitchen's population runs 10-14, which sweep_job.sh fetches first (artifacts
+    # single-fcp-partners-<set>-<K>-seed<k>, uploaded by the population runs).
+    skp|skfp|skfb|ske) PROJECT=overcooked-v3-palette-1103-$name-single-train
+      local S=saves/palette_1103_single/$name m=ippo base=""
+      case $kind in
+        skfp) m=fcppop; base=" +baseline=fcp_population" ;;
+        skfb) m=fcp; PAL_PROG=baselines/BR/fcp_overcooked_v3.py
+          base=" +baseline=fcp FCP.population_dir=$S/fcp_selected/$kitchen" ;;
+        ske) m=e3t; PAL_PROG=baselines/BR/fcp_overcooked_v3.py; base=" +baseline=e3t" ;;
+      esac
+      PAL_ARGS="${PAL_ARGS/ENV_KWARGS.layout=palette_pool /ENV_KWARGS.layout=palette_pool_all }"
+      PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_$name /WANDB_GROUP=palette_1103_single-$m-$name }"
+      PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=$S/$m/$kitchen}"
+      PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT}$base \
+++ENV_KWARGS.pool_single_kitchen=$kitchen RUN_NAME=single_${m}_rnn_${set_}_${kitchen}_seed$seed"
+      if [ -n "$rooms" ]; then
+        [ -n "$half" ] && PAL_ARGS="${PAL_ARGS/TOTAL_TIMESTEPS=30000000 REW_SHAPING_HORIZON=15000000/TOTAL_TIMESTEPS=15000000 REW_SHAPING_HORIZON=7500000}"
+        PAL_ARGS="${PAL_ARGS//saves\/palette_1103_single\//saves/palette_1103_single$rooms/}"
+        PAL_ARGS="${PAL_ARGS/PROJECT=$PROJECT/PROJECT=${PROJECT%-train}$rooms-train} ++ENV_KWARGS.pool_single_room_starts=true"
+        PROJECT=${PROJECT%-train}$rooms-train
+      fi ;;
   esac
+  # 11-24: the full-pool variant of a kind (<kind>all, above)
+  if [ -n "$full" ]; then
+    PAL_ARGS="${PAL_ARGS/ENV_KWARGS.layout=palette_pool /ENV_KWARGS.layout=palette_pool_all }"
+    PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_/WANDB_GROUP=palette_1103_full-}"
+    PAL_ARGS="${PAL_ARGS//saves\/palette_1103_fcp\//saves/palette_1103_fcp_full/}"
+    PAL_ARGS="${PAL_ARGS//saves\/palette_1103\/$name\//saves/palette_1103/full-$name/}"
+    PAL_ARGS="${PAL_ARGS/PROJECT=$PROJECT/PROJECT=${PROJECT}_full}"
+    PROJECT=${PROJECT}_full
+  fi
 }

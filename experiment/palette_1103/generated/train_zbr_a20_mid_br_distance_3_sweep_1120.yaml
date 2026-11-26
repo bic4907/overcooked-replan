@@ -1,0 +1,21 @@
+# 11-20: ZSC-Eval best responses to the mid checkpoints of the 10 selected distance_3_family candidates (its last two candidates came in after lesgeqvc)
+program: outputs/monitor_scripts/sweep_job.sh
+name: zsc-eval-mid-br-distance_3
+method: grid
+parameters:
+  job:
+    values:
+      - "zbr_a20:distance_3_family:2"
+      - "zbr_a20:distance_3_family:13"
+      - "zbr_a20:distance_3_family:22"
+      - "zbr_a20:distance_3_family:23"
+      - "zbr_a20:distance_3_family:29"
+      - "zbr_a20:distance_3_family:33"
+      - "zbr_a20:distance_3_family:36"
+      - "zbr_a20:distance_3_family:45"
+      - "zbr_a20:distance_3_family:46"
+      - "zbr_a20:distance_3_family:52"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}
