@@ -11,7 +11,11 @@ pal_args() {
   # pool (palette_pool_all, A + B-G) -- fpopall / fbrall (FCP), pe3all (E3T), pudall (UPD), pbtall (PBT), mppall / mbrall
   # (MEP); pall (IPPO, 11-06) stays as it is. Each in its kind's project with _full appended (as pall), group
   # palette_1103_full-..., checkpoints under saves/palette_1103/full-<c>/ or saves/palette_1103_fcp_full/<c>/.
-  case $kind in fpopall|fbrall|pe3all|pudall|pbtall|mppall|mbrall) full=1; kind=${kind%all} ;; esac
+  # 11-30 (user): MEP and PBT as their papers on all kitchens, mpoall / mboall (MEP stage 1 / 2, one population per
+  # best-response seed) and pboall (PBT), seeds 0-9 (below, mpo / mbo / pbo).
+  case $kind in fpopall|fbrall|pe3all|pudall|pbtall|mppall|mbrall|mpoall|mboall|pboall) full=1; kind=${kind%all} ;; esac
+  # 11-27 (user): E3T with partner prediction, all kitchens (pe3pall<k>, below)
+  case $kind in pe3pall[0135]) full=1; kind=pe3p${kind#pe3pall} ;; esac
   # 11-24 (user: single-kitchen specialists as an upper bound): sk<m> trains on ONE kitchen of a set for the whole
   # episode (ENV_KWARGS.pool_single_kitchen: no change, so no alert; the alert channels stay, at 0), set given as
   # <set>-<K> (K = A..G): skp (IPPO), skfp (FCP population, seeds 10-14), skfb (FCP best response to that kitchen's
@@ -36,7 +40,7 @@ pal_args() {
   esac
   # 11-06 (user): pall = the full pool, trained on A + all six changes B-G (palette_pool_all), in the condition's projects
   # with _full appended (user), group full-<c>.
-  case $kind in pal|fpop|fbr|fbs|fzr|pcn|ppp|pe3|mpp|mbr|pud|pbt|zbc|zbp|zbr|zbq|sp[B-G]|skp|skfp|skfb|ske) ;; solo) layout=solo_pool ;; pto) layout=palette_pool_unseen; tag=testonly- ;; pall) layout=palette_pool_all; tag=full- ;; *) return 1 ;; esac
+  case $kind in pal|fpop|fbr|fbs|fzr|pcn|ppp|pe3|pe3p[0135]|mpp|mbr|mpo|mbo|pud|pbt|pbo|zbc|zbp|zbr|zbq|sp[B-G]|skp|skfp|skfb|ske) ;; solo) layout=solo_pool ;; pto) layout=palette_pool_unseen; tag=testonly- ;; pall) layout=palette_pool_all; tag=full- ;; *) return 1 ;; esac
   # 11-03 (user): one train / eval project per alert condition; the test-only models share it (group testonly-<c>).
   PROJECT=overcooked-v3-palette-1103-$name-train
   # 11-06 (user): the Blackout 2 map tests (sets outage_3_maptest[_swap]) go to their own *_maptest projects.
@@ -107,6 +111,18 @@ FCP.population_dir=$F/population_selected ++FCP.scripted_partners={random:popula
       PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_$name /WANDB_GROUP=palette_1103_e3t-$name }"
       PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=saves/palette_1103/$name/e3t}"
       PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT} +baseline=e3t" ;;
+    # 11-27 (user): E3T WITH its partner-prediction module (conf/baseline/e3t_pred.yaml; baselines/common/
+    # e3t_partner_prediction.py), one kind per noise level eps = 0.0 / 0.1 / 0.3 / 0.5 of the partner copy: pe3p0 /
+    # pe3p1 / pe3p3 / pe3p5 on A + B-E, pe3pall0 / 1 / 3 / 5 on all kitchens (A + B-G; the runs to train, user 11-27);
+    # both seats trained; the RNN self-play LR, entropy, GAE and 3e7 steps as pe3. Own project per eps,
+    # ...-<c>-e3tp-e0<k>-train (+ _full), group palette_1103_[full-]e3tp-e0<k>-<c>, checkpoints under
+    # saves/palette_1103/[full-]<c>/e3tp-e0<k>; run names e3tp_e0<k>_rnn_<layout>_<set>_seed<n> (the trainer's).
+    pe3p[0135]) local ek=e0${kind#pe3p}
+      PROJECT=overcooked-v3-palette-1103-$name-e3tp-$ek-train; PAL_PROG=baselines/BR/fcp_overcooked_v3.py
+      PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_$name /WANDB_GROUP=palette_1103_e3tp-$ek-$name }"
+      PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=saves/palette_1103/$name/e3tp-$ek}"
+      PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT} +baseline=e3t_pred \
+++E3T_EPSILON=0.${kind#pe3p}" ;;
     # 11-16 (user: consider the E3T paper's PBT / MEP): MEP (Zhao et al., AAAI 2023). mpp = stage 1, the population:
     # 5 members in one run, each in self-play, reward + 0.01 * -log pi_bar (arXiv 2112.11701 alg. 1, app. D), 3e7
     # steps per member like an FCP population member (1.5e8 for the run; shaping annealed by each member's 1.5e7),
@@ -140,6 +156,35 @@ FCP.population_dir=$F/mep_selected" ;;
       PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=saves/palette_1103/$name/pbt}"
       PAL_ARGS="${PAL_ARGS/TOTAL_TIMESTEPS=30000000 REW_SHAPING_HORIZON=15000000/TOTAL_TIMESTEPS=90000000 REW_SHAPING_HORIZON=45000000}"
       PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT} +baseline=pbt" ;;
+    # 11-30 (user: MEP and PBT as their papers -- JaxMARL has neither -- the paper's values, else the official code /
+    # config, UPDATE_EPOCHS 6 for both; our RNN, env and 3e7 steps a member kept; to train: mpoall / mboall / pboall,
+    # every kitchen, seeds 0-9). mpo = MEP stage 1 (conf/baseline/mep_population_paper.yaml) with ONE POPULATION PER
+    # BEST-RESPONSE SEED (official: stage 1 repeated per seed; mpp's one population a set is shared by all its best
+    # responses): seed k trains the 5 members of best response k, 1.5e8 steps (3e7 a member, shaping to 7.5e7 = a
+    # member's 1.5e7); sweep_job.sh then picks their first / middle / best checkpoints (fcp_pick_population.py
+    # --selection mep_official --only <run folder>) into $F/mep_paper_selected/seed<k> and uploads them as
+    # mep-paper-partners[-full]-<set>-seed<k>. mbo = stage 2 (conf/baseline/mep_br_paper.yaml, FCP.priority=official),
+    # seed k against population k (sweep_job.sh fetches it first), 1.2e8 steps (official TOTAL_STEPS_PER_AGENT x
+    # sqrt(15 partners + the learner) = 4 x 3e7, pbt_model_pool.py:173), shaping to 1.5e7 (official stage 2 keeps stage
+    # 1's REW_SHAPING_HORIZON). pbo = PBT (conf/baseline/pbt_paper.yaml, Carroll's pairs schedule), 3 members x 3e7 =
+    # 9e7 (shaping to 4.5e7), member 0 evaluated. Own projects ...-<c>-mep-paper-train / ...-<c>-pbt-paper-train (+ _full);
+    # run names pp_rnn_<layout>_<set>_seed<k> (populations, PBT) and fcp-mep_rnn_<layout>_<set>_seed<k> (stage 2).
+    mpo) PROJECT=overcooked-v3-palette-1103-$name-mep-paper-train; PAL_PROG=baselines/Population/pp_overcooked_v3.py
+      PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_$name /WANDB_GROUP=palette_1103_mep-paper-population-$name }"
+      PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=$F/mep_population_paper}"
+      PAL_ARGS="${PAL_ARGS/TOTAL_TIMESTEPS=30000000 REW_SHAPING_HORIZON=15000000/TOTAL_TIMESTEPS=150000000 REW_SHAPING_HORIZON=75000000}"
+      PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT} +baseline=mep_population_paper" ;;
+    mbo) PROJECT=overcooked-v3-palette-1103-$name-mep-paper-train; PAL_PROG=baselines/BR/fcp_overcooked_v3.py
+      PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_$name /WANDB_GROUP=palette_1103_mep-paper-br-$name }"
+      PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=$F/mep_br_paper}"
+      PAL_ARGS="${PAL_ARGS/TOTAL_TIMESTEPS=30000000 REW_SHAPING_HORIZON=15000000/TOTAL_TIMESTEPS=120000000 REW_SHAPING_HORIZON=15000000}"
+      PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT} +baseline=mep_br_paper \
+FCP.population_dir=$F/mep_paper_selected/seed$seed" ;;
+    pbo) PROJECT=overcooked-v3-palette-1103-$name-pbt-paper-train; PAL_PROG=baselines/Population/pp_overcooked_v3.py
+      PAL_ARGS="${PAL_ARGS/WANDB_GROUP=palette_1103_$name /WANDB_GROUP=palette_1103_pbt-paper-$name }"
+      PAL_ARGS="${PAL_ARGS/SAVES_DIR=saves\/palette_1103\/$name\/rnn/SAVES_DIR=saves/palette_1103/$name/pbt_paper}"
+      PAL_ARGS="${PAL_ARGS/TOTAL_TIMESTEPS=30000000 REW_SHAPING_HORIZON=15000000/TOTAL_TIMESTEPS=90000000 REW_SHAPING_HORIZON=45000000}"
+      PAL_ARGS="${PAL_ARGS/PROJECT=overcooked-v3-palette-1103-$name-train/PROJECT=$PROJECT} +baseline=pbt_paper" ;;
     # 11-18 (user): ZSC-Eval as a further evaluation (memory zsc-eval-original-rules). zbc = one biased candidate and its
     # partner (HSP stage 1), candidate <seed> of the set's template (baselines/ZSCEval/events.py SET_W0), on the full pool
     # (A + all changes B-G: the evaluation partners know every kitchen, user 11-18), own project ...-<c>-zsceval-train.

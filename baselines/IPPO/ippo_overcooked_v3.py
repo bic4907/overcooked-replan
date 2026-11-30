@@ -398,7 +398,7 @@ class CNN(nn.Module):
     activation: Callable[..., Any] = nn.relu
 
     @nn.compact
-    def __call__(self, x, train=False):
+    def __call__(self, x, train=False, extra=None):
         x = nn.Conv(
             features=128,
             kernel_size=(1, 1),
@@ -446,6 +446,10 @@ class CNN(nn.Module):
         x = self.activation(x)
 
         x = x.reshape((x.shape[0], -1))
+        # 11-27, E3T's partner prediction: an extra input (the partner's predicted action distribution) joins the
+        # flattened conv features before the last dense layer, as the official E3T code feeds its policy
+        if extra is not None:
+            x = jnp.concatenate([x, extra.astype(x.dtype)], axis=-1)
 
         x = nn.Dense(
             features=self.output_size,
@@ -463,7 +467,10 @@ class ActorCriticRNN(nn.Module):
 
     @nn.compact
     def __call__(self, hidden, x):
-        obs, dones = x
+        obs, dones = x[0], x[1]
+        # 11-27: x = (obs, dones, partner) for an E3T policy with partner prediction (baselines/common/
+        # e3t_partner_prediction.py): partner (time, batch, 6) is the predicted partner action distribution
+        partner = x[2] if len(x) > 2 else None
 
         embedding = obs
 
@@ -476,7 +483,10 @@ class ActorCriticRNN(nn.Module):
             output_size=self.config["GRU_HIDDEN_DIM"],
             activation=activation,
         )
-        embedding = jax.vmap(embed_model)(embedding)
+        if partner is None:
+            embedding = jax.vmap(embed_model)(embedding)
+        else:
+            embedding = jax.vmap(lambda o, p: embed_model(o, extra=p))(embedding, partner)
 
         embedding = nn.LayerNorm()(embedding)
 

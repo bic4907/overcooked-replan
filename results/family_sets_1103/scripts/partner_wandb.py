@@ -29,7 +29,9 @@ def project_of(d):
 
 
 def run_name(d):
-    return f"{method_token(d)}_partner_{d['partner']}_{d['set']}_{d['plan']}"
+    # 11-27: a sampled evaluation (the default since 11-27) is named apart from the greedy one of the same cell
+    sampled = "_sampled" if d.get("stochastic") else ""
+    return f"{method_token(d)}_partner_{d['partner']}_{d['set']}_{d['plan']}{sampled}"
 
 
 def upload(path, extra=None):

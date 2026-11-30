@@ -1,7 +1,7 @@
 """Scripted partners (11-16): the GREEDY planner (BR) and H0 -- the same planner taking the stay action with
 probability 0.5 each step (OBP, arXiv 2211.01602) -- in one seat of the evaluation's fixed episodes (palette_pool_all,
 the plan's 24 episodes, alert 20), both seat orders, with
-  a trained method in the other seat (every seed; greedy actions), or
+  a trained method in the other seat (every seed; sampled actions, greedy with --greedy as before 11-27), or
   another planner (--method h0 / br: H0 x H0, H0 x BR).
 The planner plays with its per-set options of greedy_plans.json (outputs/oracle/palette_logs/fp_base_greedy.json) and
 sees the real env each step (PoolSim.from_jax). Writes data/partner_eval/<partner>/<method>/<cond>/<plan>/<set>.json in
@@ -32,7 +32,7 @@ from eval_wandb_crossplay_overcooked_v3 import prepare_crossplay_runtime, resolv
 from ippo_overcooked_v3 import ScannedRNN  # noqa: E402
 from jaxmarl._env import load_project_env  # noqa: E402
 from jaxmarl.wrappers.baselines import load_params  # noqa: E402
-from partner_eval import HERE, METHODS, runs_of  # noqa: E402
+from partner_eval import HERE, METHODS, plan_folder, runs_of  # noqa: E402
 from baselines.Planner.v2.pool import PoolController, PoolSim, opts_factory  # noqa: E402
 from baselines.Planner.v2.settings import PALETTE_MAPS  # noqa: E402
 
@@ -79,13 +79,18 @@ def main():
     ap.add_argument("--seeds", type=int, nargs="+", default=None); ap.add_argument("--seats", type=int, nargs="+", default=[0, 1])
     ap.add_argument("--part", default=None); ap.add_argument("--merge", action="store_true")
     ap.add_argument("--no-wandb", action="store_true")
+    # 11-27 (user: every evaluation samples): the trained policy samples its actions unless --greedy (the mode before
+    # 11-27); --stochastic is accepted and changes nothing. Sampled results go to <plan>_sampled/ (greedy: <plan>/).
+    # (The planner pairs, --method h0 / br, have no trained policy: their results stay under <plan>/.)
+    ap.add_argument("--greedy", action="store_true"); ap.add_argument("--stochastic", action="store_true")
     a = ap.parse_args()
+    stochastic = not a.greedy and a.method not in ("h0", "br")
     # 11-16: methods dropped by the user (outputs/monitor_scripts/partner_eval_skip.txt, e.g. pp) are skipped
     skip = Path("outputs/monitor_scripts/partner_eval_skip.txt")
     # (also a partner: "h0" there holds every H0 evaluation until the planner is improved, user 11-16)
     if skip.exists() and (a.method in skip.read_text().split() or a.partner in skip.read_text().split()):
         print(f"{a.method}: skipped (partner_eval_skip.txt)"); return
-    out = Path(HERE, "data", "partner_eval", a.partner, a.method, a.cond, a.plan, f"{a.set}.json")
+    out = Path(HERE, "data", "partner_eval", a.partner, a.method, a.cond, plan_folder(a.plan, stochastic), f"{a.set}.json")
     if a.merge:
         return merge_parts(out)
     # 11-19 (user: use the workers' CPUs too): a job handed to another machine leaves <set>.claimed here, so the local
@@ -99,7 +104,7 @@ def main():
         runs = {k: r for k, r in runs.items() if k in a.seeds}
     cfg = dict(next(iter(runs.values())).config)
     cfg["ENV_KWARGS"] = {**(cfg.get("ENV_KWARGS") or {}), "pool_original_first_only": True, "pool_episode_plan": a.plan}
-    rt = prepare_crossplay_runtime((cfg, cfg), SimpleNamespace(layout="palette_pool_all", max_steps=a.max_steps, stochastic=False))
+    rt = prepare_crossplay_runtime((cfg, cfg), SimpleNamespace(layout="palette_pool_all", max_steps=a.max_steps, stochastic=stochastic))
     env = rt.env
     sim = PoolSim(env)
     layout = SET_OF[a.set]
@@ -125,7 +130,7 @@ def main():
                 obs, state = env.reset(rk, episode=e)
                 ctrl = make_controller(sim, layout, a.plan)
                 ctrl.reset(sim.observe(sim.from_jax(state)))
-                hidden = tuple(ScannedRNN.initialize_carry(1, h) for h in rt.hidden_sizes)
+                hidden = rt.initial_hidden()  # 11-27: an E3T predicting seat's history too
                 done = jnp.zeros((env.num_agents,), bool); ret = 0.0
                 for t in range(a.max_steps):
                     key, ak, sk = jax.random.split(key, 3)
@@ -141,6 +146,7 @@ def main():
                         act = act.squeeze(0)
                         p = 1 - seat
                         act = act.at[p].set(STAY if rng.random() < stay_p[a.partner] else plan_acts[p])
+                        hidden = rt.observe(hidden, act)  # the E3T predictor sees the planner's real action
                     obs, state, rew, d, _ = rt.env_step(sk, state, {ag: act[i] for i, ag in enumerate(env.agents)})
                     ret += float(rew[env.agents[0]]); done = jnp.asarray([d[ag] for ag in env.agents])
                     if bool(d["__all__"]):
@@ -152,7 +158,7 @@ def main():
         out = out.parent / "parts" / f"{a.set}.{a.part}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     json.dump({"partner": a.partner, "method": a.method, "cond": a.cond, "plan": a.plan, "set": a.set,
-               "stay": a.stay, "returns": res}, open(out, "w"), indent=1)
+               "stay": a.stay, "stochastic": stochastic, "returns": res}, open(out, "w"), indent=1)
     print("wrote", out)
     if a.part or a.no_wandb:
         return

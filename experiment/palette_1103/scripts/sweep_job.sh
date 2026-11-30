@@ -6,6 +6,9 @@
 # on this machine (fcp_pick_population.py) and uploads them as the W&B artifact mep-partners-<set>, so mep_chain.sh can
 # hand them to every machine wherever the run trained.
 cd "$(dirname "$0")"; while [ ! -f run_docker.sh ] && [ "$PWD" != / ]; do cd ..; done  # the repo root, from either copy
+# 11-27: the repo root on the path for the helper scripts below (fcp_pick_population.py imports baselines.*): the
+# local GPU runs this in the conda env, where nothing set it -- every skfp partner pick there failed (ModuleNotFoundError)
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 job=${1#job=}
 IFS=: read -r exp set_ seed <<< "$job"
 . experiment/palette_1103/scripts/palette_1103_args.sh
@@ -60,6 +63,16 @@ case ${exp%%_*} in fbrall|mbrall|skfb|skfb15|skfb30)
       done ;;
   esac ;;
 esac
+# 11-30 (user: MEP as its paper / official code, one population per best-response seed): a stage-2 run (mbo / mboall)
+# fetches the partners of ITS population -- the mpo run of the same set and seed, uploaded below -- into its
+# FCP.population_dir first: at least 2 per member (first and middle always differ, best may be one of them).
+case ${exp%%_*} in mbo|mboall)
+  POP=$(echo "$PAL_ARGS" | grep -o "FCP.population_dir=[^ ]*" | cut -d= -f2)
+  L=$(echo "$PAL_ARGS" | grep -o "ENV_KWARGS.layout=[^ ]*" | head -1 | cut -d= -f2)
+  A=mep-paper-partners-${set_}-seed$seed; [ "${exp%%_*}" = mboall ] && A=mep-paper-partners-full-${set_}-seed$seed
+  fetch_partners $A $POP/${L}_rnn_${set_}_seed$seed 10 \
+    || { echo "sweep_job: MEP paper partners of $set_ seed $seed not fetched" >&2; exit 3; } ;;
+esac
 eval "${PYTHON:-python} $PAL_PROG $PAL_ARGS"; rc=$?
 # 11-24: a population run on the full pool (fpopall, mppall) or of one kitchen (skfp) that ends well picks its partners
 # here (fcp_pick_population.py: update 0, half return, final per policy) and uploads them for the best responses above:
@@ -85,6 +98,24 @@ if [ $rc = 0 ] && [ "${exp%%_*}" = mpp ]; then
     && env -u WANDB_RUN_ID -u WANDB_SWEEP_ID -u WANDB_SWEEP_PARAM_PATH ${PYTHON:-python} experiment/palette_1103/scripts/upload_dir_artifact.py \
          $F/mep_selected/palette_pool_rnn_${set_}_seed${seed} mep-partners-${set_} mep-partners "$PROJECT" \
     || echo "sweep_job: FAILED MEP partner upload of $set_" >&2
+fi
+# 11-30: a paper-setting MEP population (mpo / mpoall) that ends well picks its members' official partners (after
+# iteration 1, the middle iteration, the best one: fcp_pick_population.py --selection mep_official, its own run folder
+# only, into a fresh $F/mep_paper_selected/seed<k>) and uploads them as mep-paper-partners[-full]-<set>-seed<k> for the
+# stage-2 run of the same set and seed (above).
+if [ $rc = 0 ] && { [ "${exp%%_*}" = mpo ] || [ "${exp%%_*}" = mpoall ]; }; then
+  R=$(echo "$PAL_ARGS" | grep -o "SAVES_DIR=[^ ]*" | cut -d= -f2)
+  L=$(echo "$PAL_ARGS" | grep -o "ENV_KWARGS.layout=[^ ]*" | head -1 | cut -d= -f2)
+  D=${L}_rnn_${set_}_seed$seed; P=${R%/mep_population_paper}/mep_paper_selected/seed$seed
+  A=mep-paper-partners-${set_}-seed$seed; [ "${exp%%_*}" = mpoall ] && A=mep-paper-partners-full-${set_}-seed$seed
+  rm -rf "$P/$D"
+  ${PYTHON:-python} experiment/palette_1103/scripts/fcp_pick_population.py $R $P --selection mep_official --only $D \
+    && up=1 && for try in 1 2 3; do
+         env -u WANDB_RUN_ID -u WANDB_SWEEP_ID -u WANDB_SWEEP_PARAM_PATH ${PYTHON:-python} experiment/palette_1103/scripts/upload_dir_artifact.py \
+           $P/$D $A mep-partners "$PROJECT" && { up=0; break; }
+         [ $try = 3 ] || sleep 60
+       done && [ $up = 0 ] \
+    || echo "sweep_job: FAILED partner upload $A (the best response of seed $seed waits for it)" >&2
 fi
 # 11-18: a ZSC-Eval candidate (zbc_*) that ends well uploads its final and mid checkpoints as zsc-candidate-<set>-seed<k>,
 # then deletes its other checkpoints (user: drop the ones not needed)

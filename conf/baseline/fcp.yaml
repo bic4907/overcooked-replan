@@ -6,3 +6,8 @@ ALGORITHM: FCP
 ENT_COEF: 0.01
 FCP:
   selection: half_reward
+# 11-27 (user: FCP as its paper -- "the RL algorithm and architecture consistent across all agents", Strouse et al. 2021
+# sec. 2.2): the best response takes the population's (IPPO's) PPO settings, not the OvercookedV2 FCP values of
+# conf/fcp_overcooked_v3.yaml (LR 7e-4, GAE 0.9). BR runs started before this used the old values.
+LR: 0.00025
+GAE_LAMBDA: 0.95

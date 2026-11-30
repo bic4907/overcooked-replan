@@ -20,9 +20,13 @@ A + B-G, method by method): one line / bar per method instead of per alert lengt
 three figures instead of two -- *_sp / *_xp: the method trained on every kitchen (behavior_rollouts.py --method full
 etc., data/behavior/alert-20/<FULL[m]>), its SP and its XP pairs; *_sk: its single-kitchen specialists
 (single_kitchen_eval.py --record, data/behavior/alert-20/single_<m>), SP pairs (no alert for them, so no dots). A method
-is drawn once both records exist. Written to single_kitchen_figures/behavior/<folder>/ (behavior/ is left as it is).
+is drawn once its specialists' records exist (11-27, user: E3T too); its SP / XP lines once the all-kitchen records
+exist too, and each figure's legend names only the methods it draws. Written to single_kitchen_figures/behavior/<folder>/ (behavior/ is left as it is).
     METHOD=rnn PLAN=train_test PYTHONPATH=results/family_sets_1103/scripts python results/family_sets_1103/scripts/plot_behavior.py
-    SINGLE_KITCHEN=1 PYTHONPATH=results/family_sets_1103/scripts python results/family_sets_1103/scripts/plot_behavior.py"""
+    SINGLE_KITCHEN=1 PYTHONPATH=results/family_sets_1103/scripts python results/family_sets_1103/scripts/plot_behavior.py
+BY_METHOD=1 [PLAN=train|all] (11-27, user): one line / bar per method (IPPO, FCP, E3T, UPD, PBT, MEP), alert 20, SP and
+XP figures, into behavior/by_method/<plan>/<folder>/ -- PLAN train the runs on A + B-E, PLAN all the runs on A + B-G.
+    BY_METHOD=1 PLAN=train PYTHONPATH=results/family_sets_1103/scripts python results/family_sets_1103/scripts/plot_behavior.py"""
 import json, os, textwrap
 import matplotlib
 matplotlib.use("Agg")
@@ -51,12 +55,25 @@ if SINGLE:  # 11-26 (user): per method, trained on every kitchen (SP, XP) and si
     SK_METHODS = {"ippo": ("IPPO", "#2a78d6", "full", "single_ippo"), "fcp": ("FCP", "#eb6834", "fcp_full", "single_fcp"),
                   "e3t": ("E3T", "#1A9E77", "e3t_full", "single_e3t"), "upd": ("UPD", "#7B4FB8", "upd_full", "single_upd"),
                   "pbt": ("PBT", "#C2378B", "pbt_full", "single_pbt"), "mep": ("MEP", "#B08900", "mep_full", "single_mep")}
-    SK_METHODS = {m: v for m, v in SK_METHODS.items()
-                  if all(os.path.isdir(os.path.join(ROOT, "alert-20", f, PLAN)) for f in v[2:])}
+    SK_METHODS = {m: v for m, v in SK_METHODS.items() if os.path.isdir(os.path.join(ROOT, "alert-20", v[3], PLAN))}
     SERIES = {m: v[:2] for m, v in SK_METHODS.items()}
     FIGS = {"sp": lambda m: ("alert-20", SK_METHODS[m][2], "SP", 20), "xp": lambda m: ("alert-20", SK_METHODS[m][2], "XP", 20),
             "sk": lambda m: ("alert-20", SK_METHODS[m][3], "SP", None)}
     CONTEXT = {"sp": "SP, trained on A + B-G", "xp": "XP, trained on A + B-G", "sk": "SK, single-kitchen specialists"}
+BY_METHOD = os.environ.get("BY_METHOD") == "1"
+if BY_METHOD:  # 11-27 (user: "행동평가 지표를 alert별 대신 메소드별로", B-E first, every kitchen once trained): alert 20,
+    # one line / bar per method; PLAN train = the baselines trained on A + B-E on their own kitchens (records
+    # behavior_rollouts.py --method rnn / fcp / e3t / upd / pbt / mep), PLAN all = the same methods trained on A + B-G
+    PLAN = os.environ.get("PLAN", "train")
+    _folders = {"train": ("rnn", "fcp", "e3t", "upd", "pbt", "mep"),
+                "all": ("full", "fcp_full", "e3t_full", "upd_full", "pbt_full", "mep_full")}[PLAN]
+    _labels = (("IPPO", "#2a78d6"), ("FCP", "#eb6834"), ("E3T", "#1A9E77"), ("UPD", "#7B4FB8"), ("PBT", "#C2378B"),
+               ("MEP", "#B08900"))  # the colours of plot_baselines_1117.py
+    SERIES = {f: lc for f, lc in zip(_folders, _labels) if os.path.isdir(os.path.join(ROOT, "alert-20", f, PLAN))}
+    FIGS = {"sp": lambda f: ("alert-20", f, "SP", 20), "xp": lambda f: ("alert-20", f, "XP", 20)}
+    _on = {"train": "trained on A + B-E, train plan", "all": "trained on A + B-G, all plan"}[PLAN]
+    CONTEXT = {"sp": f"SP, {_on}", "xp": f"XP, {_on}"}
+    OUT = os.path.join(HERE, "behavior", "by_method", PLAN)
 SETS = [("split_2_family", "Partition 1"), ("split_3_family", "Partition 2"), ("outage_2_family", "Blackout 1"),
         ("outage_3_family", "Blackout 2"), ("distance_2_family", "Inversion 1"), ("distance_3_family", "Inversion 2")]
 PARTITION, BLACKOUT = SETS[:2], SETS[2:4]
@@ -155,14 +172,16 @@ PLAN_NAME = {"train_test": "train + test plan", "train": "train plan", "test": "
 TYPE_NAME = {"SP": "SP (self-play)", "XP": "XP (cross-play)"}
 
 
-def header(fig, h_in, title, note, fk, bars=False):
-    """Title (what the figure shows), a one-line note, and the alert-length (method) legend, above the panels."""
+def header(fig, h_in, title, note, fk, bars=False, keys=None):
+    """Title (what the figure shows), a one-line note, and the alert-length (method) legend, above the panels; keys:
+    the series the figure draws (11-27: a method without all-kitchen records is left out of the SP / XP legends)."""
     # 11-10 (user): no big title on top -- the note says what the figure is
     context = CONTEXT.get(fk, f"{METHOD_NAME}, {PLAN_NAME}")
     fig.text(0.5, 1.0 + 0.9 / h_in, textwrap.fill(f"{title} ({context}). {note}", 130), ha="center",
              va="center", fontsize=6.9, color="#5F6368")
-    h = [plt.Rectangle((0, 0), 1, 1, color=c) if bars else plt.Line2D([0], [0], color=c, lw=1.4) for _, c in SERIES.values()]
-    fig.legend(h, [n for n, _ in SERIES.values()], ncol=max(6, len(SERIES)) if not SINGLE else len(SERIES), loc="upper center",
+    shown = [v for k, v in SERIES.items() if keys is None or k in keys]
+    h = [plt.Rectangle((0, 0), 1, 1, color=c) if bars else plt.Line2D([0], [0], color=c, lw=1.4) for _, c in shown]
+    fig.legend(h, [n for n, _ in shown], ncol=max(6, len(shown)) if not (SINGLE or BY_METHOD) else len(shown), loc="upper center",
                bbox_to_anchor=(0.5, 1.0 + 0.55 / h_in), frameon=False, handlelength=1.4, columnspacing=1.0)
 
 
@@ -175,14 +194,14 @@ def lines(folder, name, key, sets, ylabel, title, note, k=1, episode=False):
     os.makedirs(os.path.join(OUT, folder), exist_ok=True)
     x = None if episode else np.arange(-WINDOW[key][0], WINDOW[key][1])
     top = None
-    if SINGLE:  # 11-26 (user: "y축 스케일을 통일"): one y range for the SK / SP / XP figures and all their rows
+    if SINGLE or BY_METHOD:  # 11-26 (user: "y축 스케일을 통일"): one y range for the SK / SP / XP figures and all their rows
         vals = [smooth(np.nanmean(v, 0), k) for fk, src in FIGS.items() for s, _ in sets for sk in SERIES
                 for v in [D.get(src(sk)[:2] + (s,), {}).get(src(sk)[2], {}).get(key)] if v is not None and len(v)]
         top = 1.05 * max((np.nanmax(y) for y in vals), default=0) or None
     for fk, src in FIGS.items():
         h_in = 1.6 * len(sets) + 0.5
         fig, axes = plt.subplots(len(sets), 1, figsize=(7.03, h_in), sharex=True, squeeze=False)
-        drawn = False
+        drawn = False; keys = set()
         for ax, (s, sname) in zip(axes[:, 0], sets):
             for sk, (cname, col) in SERIES.items():
                 cond, method, typ, warn = src(sk)
@@ -197,7 +216,7 @@ def lines(folder, name, key, sets, ylabel, title, note, k=1, episode=False):
                 cut = [c + AHEAD for c in range(0, len(y) - 75, 75)] if key == "ep_split" else []
                 px, py = np.insert(xs.astype(float), cut, np.nan), np.insert(ys, cut, np.nan)
                 ax.plot(px, py, color=col, lw=0.9 if episode else 1.1)
-                drawn = True
+                drawn = True; keys.add(sk)
                 # a dot where each alert starts (11-10, user)
                 if warn:
                     # in a change view that runs to +75 the next change's alert too (11-10, user)
@@ -224,7 +243,7 @@ def lines(folder, name, key, sets, ylabel, title, note, k=1, episode=False):
         if not drawn:
             plt.close(fig); continue
         axes[-1, 0].set_xlabel("Episode step" if episode else "Steps from the change")
-        header(fig, h_in, title, note, fk)
+        header(fig, h_in, title, note, fk, keys=keys)
         fig.tight_layout()
         fig.savefig(os.path.join(OUT, folder, f"{name}_{fk}.png"), dpi=300, bbox_inches="tight"); plt.close(fig)
 
@@ -232,27 +251,27 @@ def lines(folder, name, key, sets, ylabel, title, note, k=1, episode=False):
 def bars(folder, key, sets, ylabel, title, note):
     os.makedirs(os.path.join(OUT, folder), exist_ok=True)
     top = None
-    if SINGLE:  # 11-26 (user: "y축 스케일을 통일"): one y range for the SK / SP / XP bar figures
+    if SINGLE or BY_METHOD:  # 11-26 (user: "y축 스케일을 통일"): one y range for the SK / SP / XP bar figures
         vals = [v[0] for fk, src in FIGS.items() for s, _ in sets for sk in SERIES
                 for v in [M.get(f"{src(sk)[1]}/{src(sk)[0]}/{PLAN}/{s}", {}).get(src(sk)[2], {}).get(key)] if v]
         top = 1.08 * max(vals, default=0) or None
     for fk, src in FIGS.items():
         h_in = 2.0
         fig, ax = plt.subplots(figsize=(7.03 if len(sets) > 2 else 3.5, h_in))
-        w = 0.8 / max(len(SERIES), 6 if SINGLE else 1); drawn = False  # 11-26: methods as wide as six alert bars
+        w = 0.8 / max(len(SERIES), 6 if SINGLE or BY_METHOD else 1); drawn = False; keys = set()  # 11-26: methods as wide as six alert bars
         for i, (s, sname) in enumerate(sets):
             for j, (sk, (cname, col)) in enumerate(SERIES.items()):
                 cond, method, typ, _ = src(sk)
                 v = M.get(f"{method}/{cond}/{PLAN}/{s}", {}).get(typ, {}).get(key)
                 if v:
-                    ax.bar(i + (j - (len(SERIES) - 1) / 2) * w, v[0], w * 0.9, color=col, zorder=2); drawn = True
+                    ax.bar(i + (j - (len(SERIES) - 1) / 2) * w, v[0], w * 0.9, color=col, zorder=2); drawn = True; keys.add(sk)
         if not drawn:
             plt.close(fig); continue
         ax.set_xticks(range(len(sets)), [n for _, n in sets]); ax.set_ylabel(ylabel)
         style(ax); ax.grid(axis="x", visible=False)
         if top:
             ax.set_ylim(0, top)
-        header(fig, h_in, title, note, fk, bars=True)
+        header(fig, h_in, title, note, fk, bars=True, keys=keys)
         fig.tight_layout()
         fig.savefig(os.path.join(OUT, folder, f"bars_{fk}.png"), dpi=300, bbox_inches="tight"); plt.close(fig)
 

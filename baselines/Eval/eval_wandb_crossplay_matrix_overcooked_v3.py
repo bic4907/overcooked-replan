@@ -219,10 +219,18 @@ def parse_args(argv=None):
         default=True,
         help="Keep only the newest run for each algorithm/layout/training seed.",
     )
+    # 11-27 (user: every evaluation samples its actions): sampling is the default; --greedy plays each policy's most
+    # likely action (the default before 11-27); --stochastic is still accepted and changes nothing. The resume cache
+    # keys every pair by the mode, so greedy results are never reused for a sampled evaluation.
     parser.add_argument(
         "--stochastic",
         action="store_true",
-        help="Sample policy actions instead of using their modes.",
+        help="Sample policy actions (the default since 11-27; kept for old commands).",
+    )
+    parser.add_argument(
+        "--greedy",
+        action="store_true",
+        help="Play each policy's most likely action instead of sampling.",
     )
     parser.add_argument(
         "--run-label",
@@ -295,6 +303,7 @@ def parse_args(argv=None):
     )
     add_adaptation_metric_args(parser)
     args = parser.parse_args(argv)
+    args.stochastic = not args.greedy
     # Policies trained on one map of a pool (11-02: one run per map set) are
     # scored on that map: --source-config ENV_KWARGS.pool_maps=X alone also
     # narrows the evaluation pool to X, also next to other overrides (ABBBBB:

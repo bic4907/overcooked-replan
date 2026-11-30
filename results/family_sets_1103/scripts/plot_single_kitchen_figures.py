@@ -1,7 +1,8 @@
 """Single-kitchen specialists against the same method trained on the same kitchens, A + B-G (11-26, user: method by
 method, SP / XP / SK in three figures). Plan "all" (11-26, user: A, then five of B-G, each kitchen 20 times in the 24
 episodes -- train_test weighs F and G), alert 20, six sets.
-A method is drawn once both of its results exist (absent otherwise):
+A method is drawn once its single-kitchen results exist (11-27, user: E3T too, before its all-kitchen runs): SK then,
+and SP / XP (and H0) once the all-kitchen evaluation exists too (absent bars otherwise):
   all-kitchen evaluation  data/eval_cache/single_kitchen/<prefix>/<plan>/<set>/agent_reward_episodes.json[.gz]: the
                           output of eval_crossplay_overcooked_v3.py --output-dir there (IPPO on "all":
                           outputs/monitor_scripts/sk_all_eval_1126.sh), or fetched from W&B project ALL[m][0], runs
@@ -45,6 +46,12 @@ ALL = {"ippo": ("IPPO", "#2a78d6", ("overcooked-v3-palette-1103-eval-rnn", "rnn-
        "upd": ("UPD", "#7B4FB8", ("overcooked-v3-palette-1103-eval-upd", "upd-full"), ("upd_full", "single_upd")),
        "pbt": ("PBT", "#C2378B", ("overcooked-v3-palette-1103-eval-pbt", "pbt-full"), ("pbt_full", "single_pbt")),
        "mep": ("MEP", "#B08900", ("overcooked-v3-palette-1103-eval-mep", "mep-full"), ("mep_full", "single_mep"))}
+# 11-27 (user: "일단 그거로 임시 결과만 피규어로", "b-e로 평가한걸 그려야지", "fullseen ... 통일"): until a method's
+# all-kitchen runs are evaluated, its SP / XP / H0 bars come from the same method trained on A + B-E, evaluated on the
+# kitchens it was trained on -- the plan "train" (A, then B-E) of the 11-17 evaluation (10 seeds) -- as SK on "all" is on
+# kitchens the specialists were trained on (11-27 user: no "*" or note on the figure for it).
+# method -> (evaluation cache of its A + B-E runs, their plan, H0 folder)
+INTERIM = {"e3t": (os.path.join(HERE, "data", "eval_cache", "v1117", "e3t"), "train", "e3t")}
 # figure -> (legend label, bar style): SP hatched, XP solid and H0 dotted as in summary_1117, SK cross-hatched
 KINDS = {"sp": ("SP", "hatch"), "xp": ("XP", "solid"), "sk": ("SK", "cross"), "h0": ("H0", "dot")}
 METRICS = {"split": SETS[:2], "stock": SETS[2:4], "handoff": SETS, "stay": SETS}
@@ -79,9 +86,9 @@ def fetch(m):
             arts[-1].download(root=os.path.dirname(f))
 
 
-def all_kitchen(m, s):
-    """{"sp": {seed: v}, "xp": {seed: v}} of the all-kitchen runs on one set, or None."""
-    f = os.path.join(CACHE, ALL[m][2][1], PLAN, s, "agent_reward_episodes.json")
+def all_kitchen(m, s, root=None, plan=None):
+    """{"sp": {seed: v}, "xp": {seed: v}} of the all-kitchen runs on one set (or of the cache root / plan), or None."""
+    f = os.path.join(root or os.path.join(CACHE, ALL[m][2][1]), plan or PLAN, s, "agent_reward_episodes.json")
     if os.path.exists(f + ".gz"):
         ps = json.load(gzip.open(f + ".gz"))
     elif os.path.exists(f):  # a local evaluation (--output-dir) keeps it uncompressed
@@ -101,9 +108,9 @@ def single_kitchen(m, s):
             for p, d in json.load(open(f))["pairs"].items() if p.split("-")[0] == p.split("-")[1]}
 
 
-def with_h0(folder, s):
+def with_h0(folder, s, plan=None):
     """11-26: {seed: v} of one set with the H0 partner (mean of the two seats' episodes), or None."""
-    f = os.path.join(HERE, "data", "partner_eval", "h0", folder, "alert-20", PLAN, f"{s}.json")
+    f = os.path.join(HERE, "data", "partner_eval", "h0", folder, "alert-20", plan or PLAN, f"{s}.json")
     if not os.path.exists(f):
         return None
     per = {}
@@ -147,16 +154,16 @@ def behaviour(m):
         for name, folder, typ in (("sk", single, "SP"), ("sp", full, "SP"), ("xp", full, "XP")):
             entries = [M.get(f"{folder}/alert-20/{PLAN}/{s}") for s, _ in sets]
             if any(e is None for e in entries):
-                break
+                continue  # 11-27: no all-kitchen records yet (SK alone)
             per = [{p: v[0] for p, v in e.get("per_pair", {}).get(key, {}).items()
                     if (p.split("-")[0] == p.split("-")[1]) == (typ == "SP")} for e in entries]
             common = sorted(set.intersection(*[set(d) for d in per]))
             x = np.array([np.mean([d[p] for d in per]) for p in common])
             groups[name] = {"mean": float(x.mean()), "ci95": float(ci95(x)), "n_pairs": len(x),
                             "n_changes": int(sum(e.get(typ, {}).get(key, (0, 0))[1] for e in entries)), "_x": x}
-        if len(groups) == 3:
-            out[key] = {"sets": [s for s, _ in sets], "p_sk_vs_sp": welch(groups["sk"]["_x"], groups["sp"]["_x"]),
-                        "p_sk_vs_xp": welch(groups["sk"]["_x"], groups["xp"]["_x"]),
+        if "sk" in groups:
+            out[key] = {"sets": [s for s, _ in sets],
+                        **{f"p_sk_vs_{g}": welch(groups["sk"]["_x"], groups[g]["_x"]) if g in groups else None for g in ("sp", "xp")},
                         **{g: {k: v for k, v in d.items() if k != "_x"} for g, d in groups.items()}}
     return out
 
@@ -165,19 +172,23 @@ def main():
     sets = [s for s, _ in SETS]
     per = {}  # (m, kind) -> {set: {seed: v}}
     sk_h0 = {}  # m -> {set: {seed: v}}: the specialists with H0 (not drawn)
+    interim = set()  # 11-27: methods whose SP / XP / H0 are the A + B-E runs' (INTERIM)
     for m in ALL:
         if not all(os.path.exists(os.path.join(HERE, "single_kitchen_30m", m, PLAN, f"{s}.json")) for s in sets):
             continue  # no specialists yet: not drawn, nothing to fetch
         fetch(m)
-        a = {s: all_kitchen(m, s) for s in sets}
-        if any(v is None for v in a.values()):
-            continue
-        per[(m, "sp")] = {s: v["sp"] for s, v in a.items()}; per[(m, "xp")] = {s: v["xp"] for s, v in a.items()}
         per[(m, "sk")] = {s: single_kitchen(m, s) for s in sets}
-        # 11-26: H0 with the all-kitchen runs (drawn) and with the specialists (stored only), where all six sets exist
-        h = {s: with_h0(ALL[m][2][1], s) for s in sets}
-        if all(v is not None for v in h.values()):
-            per[(m, "h0")] = h
+        a = {s: all_kitchen(m, s) for s in sets}; h0_folder, h0_plan = ALL[m][2][1], PLAN
+        if any(v is None for v in a.values()) and m in INTERIM:
+            a = {s: all_kitchen(m, s, INTERIM[m][0], INTERIM[m][1]) for s in sets}; h0_folder, h0_plan = INTERIM[m][2], INTERIM[m][1]
+            if all(v is not None for v in a.values()):
+                interim.add(m)
+        if all(v is not None for v in a.values()):
+            per[(m, "sp")] = {s: v["sp"] for s, v in a.items()}; per[(m, "xp")] = {s: v["xp"] for s, v in a.items()}
+            # 11-26: H0 with the all-kitchen runs (drawn) and with the specialists (stored only), where all six sets exist
+            h = {s: with_h0(h0_folder, s, h0_plan) for s in sets}
+            if all(v is not None for v in h.values()):
+                per[(m, "h0")] = h
         h = {s: with_h0(ALL[m][3][1], s) for s in sets}
         if all(v is not None for v in h.values()):
             sk_h0[m] = h
@@ -202,6 +213,8 @@ def main():
     if oracle:
         legend.append(plt.Line2D([0], [0], color="#5F6368", ls="--", lw=0.8)); names.append("Oracle")
 
+    ticks = [ALL[m][0] for m in ms]
+
     def group(ax, i, m, value):
         for j, kind in enumerate(order):
             if (m, kind) in per:
@@ -213,7 +226,7 @@ def main():
         group(ax, i, m, lambda m, kind: mean[(m, kind)])
     if oracle:
         ax.axhline(np.mean(list(oracle.values())), color="#5F6368", ls="--", lw=0.8, zorder=1.8)
-    ax.set_xticks(range(len(ms)), [ALL[m][0] for m in ms], rotation=25, ha="right"); ax.set_xlim(-0.8, len(ms) - 0.2)
+    ax.set_xticks(range(len(ms)), ticks, rotation=25, ha="right"); ax.set_xlim(-0.8, len(ms) - 0.2)
     ax.set_ylim(0, top_mean); style(ax); ax.set_ylabel(ylabel)
     fig.legend(legend, names, ncol=len(names), loc="upper center", bbox_to_anchor=(0.5, 1.07), frameon=False)
     fig.tight_layout(); fig.savefig(os.path.join(OUT, "mean.png"), dpi=300, bbox_inches="tight"); plt.close(fig)
@@ -224,7 +237,7 @@ def main():
             group(ax, i, m, lambda m, kind: vec(m, kind, s))
         if s in oracle:
             ax.axhline(oracle[s], color="#5F6368", ls="--", lw=0.8, zorder=1.8)
-        ax.set_xticks(range(len(ms)), [ALL[m][0] for m in ms], rotation=25, ha="right"); ax.set_xlim(-0.8, len(ms) - 0.2)
+        ax.set_xticks(range(len(ms)), ticks, rotation=25, ha="right"); ax.set_xlim(-0.8, len(ms) - 0.2)
         ax.set_ylim(0, top_sets); style(ax); ax.set_title(sname, fontsize=7.2, color="#30343B", loc="left")
     for ax in axes[:, 0]:
         ax.set_ylabel(ylabel)
@@ -232,32 +245,38 @@ def main():
     fig.tight_layout(); fig.savefig(os.path.join(OUT, "sets.png"), dpi=300, bbox_inches="tight"); plt.close(fig)
     report = {}
     for m in ms:
-        sk, sp, xp = mean[(m, "sk")], mean[(m, "sp")], mean[(m, "xp")]
+        sk, sp, xp = mean[(m, "sk")], mean.get((m, "sp")), mean.get((m, "xp"))  # 11-27: SP / XP absent before the all-kitchen runs
         # 11-26: H0 (all-kitchen runs with H0) and SK-H0 (the specialists with H0) where evaluated
         h0 = mean.get((m, "h0")); skh = over_sets(sk_h0[m]) if m in sk_h0 else None
-        kinds = (("sk", sk, per[(m, "sk")]), ("sp", sp, per[(m, "sp")]), ("xp", xp, per[(m, "xp")]))
-        kinds += ((("h0", h0, per[(m, "h0")]),) if h0 is not None else ()) + ((("sk_h0", skh, sk_h0[m]),) if skh is not None else ())
+        kinds = (("sk", sk, per[(m, "sk")]),) + tuple((k, mean[(m, k)], per[(m, k)]) for k in ("sp", "xp") if (m, k) in per)
+        extra = ((("h0", h0, per[(m, "h0")]),) if h0 is not None else ()) + ((("sk_h0", skh, sk_h0[m]),) if skh is not None else ())
+        kinds += extra
         report[m] = {"score": {k: {"mean": float(v.mean()), "ci95": float(ci95(v)), "n_seeds": len(v),
                                    "per_set": {s: float(np.mean(list(d[s].values()))) for s in sets}}
                                for k, v, d in kinds},
-                     "p_sk_vs_sp": welch(sk, sp), "p_sk_vs_xp": welch(sk, xp),
+                     "p_sk_vs_sp": welch(sk, sp) if sp is not None else None, "p_sk_vs_xp": welch(sk, xp) if xp is not None else None,
                      "p_sk_h0_vs_h0": welch(skh, h0) if h0 is not None and skh is not None else None,
-                     "behaviour": behaviour(m)}
+                     "behaviour": behaviour(m), "interim_a_be": m in interim}
         r = report[m]
-        print(f"== {ALL[m][0]}: score SK {sk.mean():.1f} +-{ci95(sk):.1f} (n {len(sk)})  SP {sp.mean():.1f} +-{ci95(sp):.1f} "
-              f"(n {len(sp)})  XP {xp.mean():.1f} +-{ci95(xp):.1f} (n {len(xp)})  Welch SK-SP p {r['p_sk_vs_sp']:.2g}, "
-              f"SK-XP p {r['p_sk_vs_xp']:.2g}")
-        for k, v, d in kinds[3:]:
+        if sp is None:
+            print(f"== {ALL[m][0]}: score SK {sk.mean():.1f} +-{ci95(sk):.1f} (n {len(sk)})  (no all-kitchen evaluation yet)  per set "
+                  + " ".join(f"{np.mean(list(per[(m, 'sk')][s].values())):.1f}" for s in sets))
+        else:
+            print(f"== {ALL[m][0]}{' (SP / XP / H0 interim: trained on A + B-E)' if m in interim else ''}: score SK {sk.mean():.1f} +-{ci95(sk):.1f} (n {len(sk)})  SP {sp.mean():.1f} +-{ci95(sp):.1f} "
+                  f"(n {len(sp)})  XP {xp.mean():.1f} +-{ci95(xp):.1f} (n {len(xp)})  Welch SK-SP p {r['p_sk_vs_sp']:.2g}, "
+                  f"SK-XP p {r['p_sk_vs_xp']:.2g}")
+        for k, v, d in extra:
             print(f"   {k.upper()} {v.mean():.1f} +-{ci95(v):.1f} (n {len(v)})  per set "
                   + " ".join(f"{np.mean(list(d[s].values())):.1f}" for s in sets))
         if r["p_sk_h0_vs_h0"] is not None:
             print(f"   Welch SK_H0-H0 p {r['p_sk_h0_vs_h0']:.2g}")
         for key, b in r["behaviour"].items():
             print(f"   {key:8s} " + "  ".join(f"{g.upper()} {b[g]['mean']:.3f} +-{b[g]['ci95']:.3f} (pairs {b[g]['n_pairs']}, "
-                                              f"changes {b[g]['n_changes']})" for g in ("sk", "sp", "xp"))
-                  + f"  Welch SK-SP p {b['p_sk_vs_sp']:.2g}, SK-XP p {b['p_sk_vs_xp']:.2g}")
+                                              f"changes {b[g]['n_changes']})" for g in ("sk", "sp", "xp") if g in b)
+                  + (f"  Welch SK-SP p {b['p_sk_vs_sp']:.2g}, SK-XP p {b['p_sk_vs_xp']:.2g}" if "sp" in b else ""))
     missing = [m for m in ALL if m not in ms]
-    print("not drawn (single-kitchen results or all-kitchen evaluation missing):", missing)
+    print("not drawn (no single-kitchen results):", missing, " SK only (no all-kitchen evaluation):",
+          [m for m in ms if (m, "sp") not in per])
     json.dump(report, open(os.path.join(HERE, "data", "single_kitchen_compare.json"), "w"), indent=1)
 
 

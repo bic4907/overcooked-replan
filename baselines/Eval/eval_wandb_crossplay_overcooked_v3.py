@@ -6,6 +6,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -29,6 +30,7 @@ from jaxmarl._env import load_project_env
 from jaxmarl.environments.overcooked_v3 import overcooked_v3_layouts
 from jaxmarl.viz.overcooked_v3_visualizer import OvercookedV3Visualizer
 from jaxmarl.wrappers.baselines import load_params
+from baselines.common import e3t_partner_prediction as e3p
 
 try:
     from .eval_ippo_overcooked_v3 import evaluate_episode
@@ -82,10 +84,17 @@ def parse_args():
     parser.add_argument("--episodes", type=int, default=10)
     parser.add_argument("--max-steps", type=int, default=450)
     parser.add_argument("--seed", type=int, default=0)
+    # 11-27 (user: every evaluation samples its actions): sampling is the default; --greedy plays each policy's most
+    # likely action (the default before 11-27); --stochastic is still accepted and changes nothing.
     parser.add_argument(
         "--stochastic",
         action="store_true",
-        help="Sample policy actions instead of using their modes.",
+        help="Sample policy actions (the default since 11-27; kept for old commands).",
+    )
+    parser.add_argument(
+        "--greedy",
+        action="store_true",
+        help="Play each policy's most likely action instead of sampling.",
     )
     parser.add_argument(
         "--artifact-alias",
@@ -128,7 +137,9 @@ def parse_args():
         ),
     )
     add_adaptation_metric_args(parser)
-    return parser.parse_args()
+    args = parser.parse_args()
+    args.stochastic = not args.greedy
+    return args
 
 
 def qualify_run_path(run_id, entity, project):
@@ -220,12 +231,16 @@ def _architecture(run_config):
 
 
 def _policy_config(run_config):
-    return {
+    config = {
         "ARCHITECTURE": _architecture(run_config),
         "ACTIVATION": run_config.get("ACTIVATION", "relu"),
         "FC_DIM_SIZE": int(run_config.get("FC_DIM_SIZE", 128)),
         "GRU_HIDDEN_DIM": int(run_config.get("GRU_HIDDEN_DIM", 128)),
     }
+    # 11-27: E3T with its partner-prediction module (the key only when on, so every other run keeps its signature)
+    if e3p.enabled(run_config):
+        config[e3p.CONFIG_KEY] = True
+    return config
 
 
 def assert_architecture_matches(policy_config, params, label=""):
@@ -351,6 +366,33 @@ def evaluation_signature(run_configs, args):
     )
 
 
+class PredictorSeatState(NamedTuple):
+    """The recurrent state of a seat that plays E3T with partner prediction (11-27): its GRU state, its history of
+    (own observation, partner action) pairs, the observation it last acted on (paired with the partner's action by
+    observe) and the pairs recorded this episode (0: fresh, the history is the current observation repeated)."""
+
+    gru: jnp.ndarray
+    history_obs: jnp.ndarray
+    history_actions: jnp.ndarray
+    pending_obs: jnp.ndarray
+    steps: jnp.ndarray
+
+
+class SeatPolicies:
+    """select_action for a pair with an E3T partner-predicting seat. Called as the plain jitted function is; besides,
+    initial_hidden() gives each seat's starting state and observe(hidden, actions) records the step's EXECUTED joint
+    action, so each predicting seat sees what its partner really did (a scripted partner that overrides the seat's
+    action included)."""
+
+    def __init__(self, select, observe, initial_hidden):
+        self._select = jax.jit(select)
+        self.observe = jax.jit(observe)
+        self.initial_hidden = initial_hidden
+
+    def __call__(self, params, hidden, obs, dones, action_key):
+        return self._select(params, hidden, obs, dones, action_key)
+
+
 @dataclass
 class CrossplayRuntime:
     layout: str
@@ -358,6 +400,18 @@ class CrossplayRuntime:
     env_step: object
     policy: object
     hidden_sizes: tuple[int, int]
+
+    def initial_hidden(self):
+        """Each seat's state at an episode start (a GRU state, or a PredictorSeatState)."""
+        initial = getattr(self.policy, "initial_hidden", None)
+        if initial is not None:
+            return initial()
+        return tuple(ScannedRNN.initialize_carry(1, size) for size in self.hidden_sizes)
+
+    def observe(self, hidden, actions):
+        """Record the executed joint action (2,) for the partner-predicting seats; the identity otherwise."""
+        observe = getattr(self.policy, "observe", None)
+        return hidden if observe is None else observe(hidden, actions)
 
 
 def prepare_crossplay_runtime(run_configs, args):
@@ -384,20 +438,38 @@ def prepare_crossplay_runtime(run_configs, args):
         )
         for agent, config in zip(env.agents, policy_configs)
     )
+    # 11-27: a seat of E3T with partner prediction runs its own predictor on its partner's real history each step
+    predicting = tuple(e3p.enabled(config) for config in policy_configs)
+    predictor = e3p.PartnerPredictor()
 
     def select_action(params, hidden, obs, dones, action_key):
         action_keys = jax.random.split(action_key, env.num_agents)
         next_hidden = []
         actions = []
         for agent_index in range(env.num_agents):
-            agent_hidden, pi, _ = networks[agent_index].apply(
-                params[agent_index],
-                hidden[agent_index],
-                (
-                    obs[:, agent_index : agent_index + 1],
-                    dones[:, agent_index : agent_index + 1],
-                ),
-            )
+            agent_obs = obs[:, agent_index : agent_index + 1]
+            agent_dones = dones[:, agent_index : agent_index + 1]
+            if predicting[agent_index]:
+                state = hidden[agent_index]
+                own_obs = agent_obs[0].astype(jnp.float32)  # (1, H, W, C)
+                start = (state.steps == 0) | agent_dones[0]
+                fresh_obs, fresh_actions = e3p.fresh_history(own_obs)
+                history_obs = jnp.where(start[:, None, None, None, None], fresh_obs, state.history_obs)
+                history_actions = jnp.where(start[:, None], fresh_actions, state.history_actions)
+                policy_params, predictor_params = e3p.split_checkpoint(params[agent_index])
+                partner = e3p.predict(predictor, predictor_params, history_obs, history_actions, own_obs)
+                gru, pi, _ = networks[agent_index].apply(
+                    policy_params, state.gru, (agent_obs, agent_dones, partner[jnp.newaxis])
+                )
+                agent_hidden = PredictorSeatState(
+                    gru, history_obs, history_actions, own_obs, jnp.where(start, 0, state.steps)
+                )
+            else:
+                agent_hidden, pi, _ = networks[agent_index].apply(
+                    params[agent_index],
+                    hidden[agent_index],
+                    (agent_obs, agent_dones),
+                )
             action = (
                 pi.sample(seed=action_keys[agent_index])
                 if args.stochastic
@@ -407,11 +479,46 @@ def prepare_crossplay_runtime(run_configs, args):
             actions.append(action)
         return tuple(next_hidden), jnp.concatenate(actions, axis=1)
 
+    def observe(hidden, actions):
+        actions = jnp.reshape(actions, (-1,))
+        hidden = list(hidden)
+        for agent_index in range(env.num_agents):
+            if predicting[agent_index]:
+                state = hidden[agent_index]
+                partner_action = actions[env.num_agents - 1 - agent_index][None]
+                history_obs, history_actions = e3p.push_history(
+                    state.history_obs, state.history_actions, state.pending_obs, partner_action
+                )
+                hidden[agent_index] = state._replace(
+                    history_obs=history_obs, history_actions=history_actions, steps=state.steps + 1
+                )
+        return tuple(hidden)
+
+    obs_shape = env.observation_space(env.agents[0]).shape
+
+    def initial_hidden():
+        return tuple(
+            PredictorSeatState(
+                ScannedRNN.initialize_carry(1, config["GRU_HIDDEN_DIM"]),
+                jnp.zeros((1, e3p.HISTORY) + tuple(obs_shape), jnp.float32),
+                jnp.full((1, e3p.HISTORY), e3p.STAY, jnp.int32),
+                jnp.zeros((1,) + tuple(obs_shape), jnp.float32),
+                jnp.zeros((1,), jnp.int32),
+            )
+            if predicting[index]
+            else ScannedRNN.initialize_carry(1, config["GRU_HIDDEN_DIM"])
+            for index, config in enumerate(policy_configs)
+        )
+
     return CrossplayRuntime(
         layout=layout,
         env=env,
         env_step=jax.jit(env.step_env),
-        policy=jax.jit(select_action),
+        policy=(
+            SeatPolicies(select_action, observe, initial_hidden)
+            if any(predicting)
+            else jax.jit(select_action)
+        ),
         hidden_sizes=tuple(config["GRU_HIDDEN_DIM"] for config in policy_configs),
     )
 
@@ -449,6 +556,7 @@ def evaluate_crossplay(
         assert_architecture_matches(
             _policy_config(config), seat_params, f"agent_{seat} ({checkpoints[seat]})"
         )
+        e3p.check_checkpoint(config, seat_params, f"agent_{seat} ({checkpoints[seat]})")
     key = jax.random.PRNGKey(args.seed)
     returns = []
     lengths = []

@@ -493,7 +493,10 @@ python -m ruff check .
 | `jaxmarl/environments/overcooked_v3/palette_layout_data.py` | Palette map sets as text (kitchen A, training and test changes) |
 | `jaxmarl/environments/overcooked_v3/layout_pools.py` | Family, LOTO and palette pools; evaluation plans |
 | `baselines/IPPO/ippo_overcooked_v3.py` | CNN/RNN IPPO training entrypoint |
-| `baselines/BR/fcp_overcooked_v3.py` | Fictitious co-play best response against a saved SP population |
+| `baselines/BR/fcp_overcooked_v3.py` | Best responses against partners: FCP, MEP stage 2, E3T, UPD |
+| `baselines/Population/pp_overcooked_v3.py` | Population training: MEP stage 1, PBT |
+| `baselines/common/e3t_partner_prediction.py` | E3T partner-prediction module, shared by training and evaluation |
+| `baselines/Eval/` | Cross-play evaluation (sampled actions; `--greedy` for the most likely action) |
 | `baselines/Planner/v2/` | Planner baselines (oracle, greedy) on the same kitchens and plans |
 | `conf/` | Hydra defaults and scenario configurations |
 | `experiment/` | Copy-and-run commands and W&B sweep YAML configurations |
@@ -502,6 +505,7 @@ python -m ruff check .
 
 Additional documentation:
 
+- [Palette experiments: how each baseline is implemented, training and evaluation commands (Korean)](EXPERIMENTS.md)
 - [Executable W&B sweep commands](experiment/role_scenarios.md)
 - [Overcooked V3 documentation](docs/overcooked_v3/index.md)
 - [Training and W&B configuration](docs/overcooked_v3/training.md)

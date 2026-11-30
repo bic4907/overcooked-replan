@@ -7,6 +7,7 @@ import functools
 import json
 import os
 import re
+import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -29,6 +30,9 @@ from jaxmarl._env import load_project_env
 from jaxmarl._experiment import experiment_folder
 from jaxmarl.wrappers.baselines import LogWrapper
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # run as a script from the repo root
+from baselines.common import e3t_partner_prediction as e3p  # noqa: E402
+
 
 TRAIN_METRIC_NAMES = {
     "returned_episode_returns": "episode_return",
@@ -45,6 +49,13 @@ TRAIN_METRIC_NAMES = {
     "learning_rate": "learning_rate",
     "update_step": "update",
     "env_step": "env_step",
+    # E3T with partner prediction (11-27): the predictor's cross-entropy and accuracy on the update's batch (both
+    # seats), the ego seat's prediction at acting time (before the update), the PPO samples per update
+    "predictor_loss": "predictor_loss",
+    "predictor_accuracy": "predictor_accuracy",
+    "predictor_rollout_ce": "predictor_rollout_ce",
+    "predictor_rollout_accuracy": "predictor_rollout_accuracy",
+    "ppo_samples": "ppo_samples",
 }
 
 DEBUG_METRIC_NAMES = {
@@ -138,6 +149,27 @@ def _e3t(config):
     return config.get("E3T_EPSILON") is not None or _upd(config)
 
 
+def _e3t_prediction(config):
+    """E3T WITH its partner-prediction module (11-27; E3T_PARTNER_PREDICTION, baselines/common/
+    e3t_partner_prediction.py): the ego acts on pi_e(a | s, a_hat_p), a_hat_p its predictor's distribution of the
+    partner's next action from the last 5 (own observation, partner action) pairs; the partner is the soft copy fed a
+    random distribution a_hat_e (softmax of N(0, I), anew each step) in place of the prediction, mixed with a uniform
+    random policy, (1 - E3T_EPSILON) pi(. | s, a_hat_e) + E3T_EPSILON / 6 (paper Alg. 1 l. 6, eq. 5). The learner
+    seat is still drawn per env and episode (who predicts and who is the noisy copy), but BOTH seats are trained (as
+    UPD's official JAX code; user 11-27): the copy seat's steps enter PPO with the mixture as behaviour policy, so their
+    ratio pi_e(a | s, a_hat_e) / mixture(a) is off-policy and clipped as usual. The predictor is trained apart, by
+    cross-entropy on both seats' (history -> the other seat's action) pairs of the update's batch, Adam at
+    E3T_PRED_LR (the policy's LR), E3T_PRED_EPOCHS x E3T_PRED_MINIBATCHES (the PPO epochs and minibatches) per
+    update; its parameters are saved in the policy's checkpoint."""
+    return e3p.enabled(config)
+
+
+def _eps_tag(eps):
+    """e00 / e01 / e03 / e05 for epsilon 0.0 / 0.1 / 0.3 / 0.5 (run and project names)."""
+    tenths = float(eps) * 10
+    return f"e{int(round(tenths)):02d}" if abs(tenths - round(tenths)) < 1e-9 else f"e{float(eps):g}"
+
+
 def _upd(config):
     """UPD (arXiv 2508.06336, Alg. 2; 11-16) on the E3T path: the partner is the
     learner's current policy mixed with a random policy, pi_p = eps * pi_r,m +
@@ -152,6 +184,8 @@ def _upd(config):
 def _checkpoint_prefix(config):
     if _upd(config):
         return f"upd_{_architecture(config)}"
+    if _e3t_prediction(config):
+        return f"e3tp_{_eps_tag(config.get('E3T_EPSILON') or 0.0)}_{_architecture(config)}"
     if _e3t(config):
         return f"e3t_{_architecture(config)}"
     mep = str(config.get("ALGORITHM", "")).upper() == "MEP"
@@ -411,9 +445,19 @@ def _record_final_episode(config, params, video_path):
     network_class = ActorCriticRNN if architecture == "rnn" else ActorCriticCNN
     network = network_class(env.action_space(env.agents[0]).n, config=config)
 
+    predicting = _e3t_prediction(config)
+    if predicting:
+        # 11-27: each seat predicts the other from its own history (both seats are this policy)
+        params, predictor_variables = e3p.split_checkpoint(params)
+        predictor = e3p.PartnerPredictor()
+
     @jax.jit
-    def select_actions(params, hidden, obs, dones):
-        hidden, pi, _ = network.apply(params, hidden, (obs, dones))
+    def select_actions(params, hidden, obs, dones, history=None):
+        if history is None:
+            hidden, pi, _ = network.apply(params, hidden, (obs, dones))
+            return hidden, pi.mode()
+        partner = e3p.predict(predictor, predictor_variables, history[0], history[1], obs[0])
+        hidden, pi, _ = network.apply(params, hidden, (obs, dones, partner[jnp.newaxis]))
         return hidden, pi.mode()
 
     env_step = jax.jit(env.step_env)
@@ -422,6 +466,10 @@ def _record_final_episode(config, params, video_path):
     obs, state = env.reset(reset_key)
     hidden = ScannedRNN.initialize_carry(env.num_agents, config["GRU_HIDDEN_DIM"])
     last_done = jnp.zeros((env.num_agents,), dtype=jnp.bool_)
+    history = (
+        e3p.fresh_history(jnp.stack([obs[agent] for agent in env.agents]))
+        if predicting else None
+    )
 
     states = [jax.device_get(state)]
     captions = ["step=0 score=0 actions=-/-"]
@@ -435,8 +483,11 @@ def _record_final_episode(config, params, video_path):
             hidden,
             obs_batch[jnp.newaxis, :],
             last_done[jnp.newaxis, :],
+            history,
         )
         actions = actions.squeeze(0)
+        if predicting:  # each seat's history gets its observation and the other seat's action
+            history = e3p.push_history(*history, obs_batch, actions[::-1])
         env_actions = {agent: actions[index] for index, agent in enumerate(env.agents)}
         key, step_key = jax.random.split(key)
         obs, state, rewards, dones, _ = env_step(step_key, state, env_actions)
@@ -531,7 +582,7 @@ class CNN(nn.Module):
     activation: Callable[..., Any] = nn.relu
 
     @nn.compact
-    def __call__(self, x, train=False):
+    def __call__(self, x, train=False, extra=None):
         x = nn.Conv(
             features=128,
             kernel_size=(1, 1),
@@ -579,6 +630,10 @@ class CNN(nn.Module):
         x = self.activation(x)
 
         x = x.reshape((x.shape[0], -1))
+        # 11-27, E3T's partner prediction: an extra input (the partner's predicted action distribution) joins the
+        # flattened conv features before the last dense layer, as the official E3T code feeds its policy
+        if extra is not None:
+            x = jnp.concatenate([x, extra.astype(x.dtype)], axis=-1)
 
         x = nn.Dense(
             features=self.output_size,
@@ -596,7 +651,10 @@ class ActorCriticRNN(nn.Module):
 
     @nn.compact
     def __call__(self, hidden, x):
-        obs, dones = x
+        obs, dones = x[0], x[1]
+        # 11-27: x = (obs, dones, partner) for an E3T policy with partner prediction (baselines/common/
+        # e3t_partner_prediction.py): partner (time, batch, 6) is the predicted partner action distribution
+        partner = x[2] if len(x) > 2 else None
 
         embedding = obs
 
@@ -609,7 +667,10 @@ class ActorCriticRNN(nn.Module):
             output_size=self.config["GRU_HIDDEN_DIM"],
             activation=activation,
         )
-        embedding = jax.vmap(embed_model)(embedding)
+        if partner is None:
+            embedding = jax.vmap(embed_model)(embedding)
+        else:
+            embedding = jax.vmap(lambda o, p: embed_model(o, extra=p))(embedding, partner)
 
         embedding = nn.LayerNorm()(embedding)
 
@@ -734,6 +795,22 @@ class Transition(NamedTuple):
     obs: jnp.ndarray
     info: jnp.ndarray
     train_mask: jnp.ndarray
+    # E3T with partner prediction (11-27): the partner distribution each actor's policy was fed when it acted (a_hat_p
+    # of the ego seat, the random a_hat_e of the copy seat), so the update re-runs the policy on the same input
+    policy_input: jnp.ndarray = None
+
+
+class PredictorStep(NamedTuple):
+    """Per actor and step, what the partner predictor is trained on (E3T, 11-27): which observations of the actor's
+    own stream (rows of [history at the rollout start, this rollout's observations]) its history slots show, the
+    partner actions in those slots, the label (the other seat's action at this step), and the ego seat's prediction
+    at acting time (scored for the rollout metrics)."""
+    history_index: jnp.ndarray
+    history_actions: jnp.ndarray
+    label: jnp.ndarray
+    ego: jnp.ndarray
+    rollout_nll: jnp.ndarray
+    rollout_correct: jnp.ndarray
 
 
 def _masked_mean(values, mask):
@@ -772,6 +849,17 @@ def make_train(config):
     upd = _upd(config)
     upd_bias_prob = float(config.get("UPD_BIAS_PROB", 0.5))
     upd_alpha = float(config.get("UPD_DIRICHLET", 1.0))
+    predicting = _e3t_prediction(config)
+    if predicting:
+        if not e3t or upd or architecture != "rnn" or env.num_agents != 2:
+            raise ValueError("E3T_PARTNER_PREDICTION needs the E3T path (E3T_EPSILON, not UPD), the RNN and two agents")
+        if not 0.0 <= e3t_epsilon <= 1.0:
+            raise ValueError("E3T_EPSILON must be in [0, 1]")
+        pred_epochs = int(config.get("E3T_PRED_EPOCHS") or config["UPDATE_EPOCHS"])
+        pred_minibatches = int(config.get("E3T_PRED_MINIBATCHES") or config["NUM_MINIBATCHES"])
+        pred_lr = float(config.get("E3T_PRED_LR") or config["LR"])
+        if (env.num_agents * config["NUM_ENVS"]) % pred_minibatches:
+            raise ValueError("E3T_PRED_MINIBATCHES must divide the number of actors (2 x NUM_ENVS)")
     # Scripted partners beside the checkpoints (11-12, the partner zoo): each name
     # takes as many sampling slots as its weight, after the population's own slots;
     # the weight "population" gives it as many as the whole checkpoint population
@@ -790,6 +878,33 @@ def make_train(config):
     # in the paper (app. D). None keeps the uniform draw of FCP.
     prioritized_beta = config["FCP"].get("prioritized_beta")
     prioritized = prioritized_beta is not None
+    # 11-27 (user: MEP as its official code, pbt_model_pool.py:454-622): FCP.priority=official draws a (partner,
+    # learner seat) pair -- 2N slots, slot = seat * N + partner -- with p ~ rank(1 / (R + 1e-6), dense)^beta and R
+    # the mean sparse return of FCP.priority_eval_games (6) fresh games per slot, measured before training and every
+    # FCP.priority_eval_interval updates (default (N + 1) * PPO_RUN_UPDATES: one official iteration, N + 1 PPO runs
+    # of PPO_RUN_UPDATES updates; the official population also holds the learner itself). "ema" keeps the 11-16
+    # draw above (per partner, ordinal ranks, an EMA of training returns from 0). The draw stays per env and episode.
+    # 11-30 (user: the learner itself as a partner slot, as the official code): the official population is agent0 =
+    # the learner plus the N loaded partners (pbt_model_pool.py:418-428), so partner index N here is the learner's own
+    # current parameters (self-play, its seat trained only) -- 2(N + 1) slots, slot = seat * (N + 1) + partner. Its
+    # priority is its own self-play return (official: by an indexing bug, metric_np[0] ends as the last partner's).
+    official_priority = prioritized and str(config["FCP"].get("priority", "ema")) == "official"
+    if official_priority:
+        from baselines.Population.mep_official import make_slot_evaluator, prioritized_probs
+
+        if num_random_slots or e3t or upd:
+            raise ValueError("FCP.priority=official is MEP's best response: no scripted partners, E3T or UPD")
+        num_partner_slots = population_size + 1  # the loaded partners and the learner itself
+        priority_games = int(config["FCP"].get("priority_eval_games", 6))
+        priority_interval = int(config["FCP"].get("priority_eval_interval")
+                                or num_partner_slots * int(config.get("PPO_RUN_UPDATES", 3)))
+        priority_episode = int(config["ENV_KWARGS"].get("max_steps") or env.max_steps)
+
+    def sample_slots(key, slot_returns, shape):
+        """FCP.priority=official: (partner index, learner seat) drawn as a pair; partner N is the learner itself."""
+        slot = jax.random.choice(key, 2 * num_partner_slots, shape,
+                                 p=prioritized_probs(slot_returns, float(prioritized_beta)))
+        return slot % num_partner_slots, slot // num_partner_slots
 
     def sample_partners(key, partner_returns, shape):
         if not prioritized:
@@ -806,8 +921,11 @@ def make_train(config):
     if checkpoint_enabled:
         experiment_name, save_dir = _checkpoint_metadata(config)
 
-        def save_intermediate_checkpoint(params, update_step, seed_index):
+        def save_intermediate_checkpoint(params, update_step, seed_index, predictor_params=None):
             from jaxmarl.wrappers.baselines import save_params
+
+            if predictor_params is not None:  # E3T with partner prediction: one file, policy and predictor
+                params = e3p.join_checkpoint(params, predictor_params)
 
             update = int(update_step)
             vmap_index = int(seed_index)
@@ -881,6 +999,8 @@ def make_train(config):
             ),
             jnp.zeros((1, config["NUM_ENVS"])),
         )
+        if predicting:  # the policy's third input, the partner's (predicted) action distribution
+            init_x = (*init_x, jnp.zeros((1, config["NUM_ENVS"], e3p.NUM_ACTIONS)))
         init_hstate = ScannedRNN.initialize_carry(
             config["NUM_ENVS"], config["GRU_HIDDEN_DIM"]
         )
@@ -931,6 +1051,12 @@ def make_train(config):
             env.num_agents,
         )
         init_partner_returns = jnp.zeros((num_slots,))
+        if official_priority:
+            # the learner's games with every partner in each seat before training (pbt_model_pool.py:454-498)
+            evaluate_slots = make_slot_evaluator(env, network, population_params, population_size, priority_games,
+                                                 priority_episode, include_self=True)
+            rng, eval_rng = jax.random.split(rng)
+            init_partner_returns = evaluate_slots(train_state.params, eval_rng)
         num_actions = env.action_space(env.agents[0]).n
 
         def draw_upd(key):
@@ -944,13 +1070,75 @@ def make_train(config):
 
         rng, upd_rng = jax.random.split(rng)
         init_upd = draw_upd(upd_rng)
-        init_population_indices = sample_partners(
-            population_rng, init_partner_returns, (config["NUM_ENVS"],)
-        )
+        if official_priority:
+            init_population_indices, init_train_agent_indices = sample_slots(
+                population_rng, init_partner_returns, (config["NUM_ENVS"],)
+            )
+        else:
+            init_population_indices = sample_partners(
+                population_rng, init_partner_returns, (config["NUM_ENVS"],)
+            )
 
         def _make_train_mask(train_agent_indices):
             agent_indices = jnp.arange(env.num_agents)[:, jnp.newaxis]
             return (agent_indices == train_agent_indices[jnp.newaxis, :]).reshape(-1)
+
+        obs_shape = env.observation_space(env.agents[0]).shape
+        num_steps, num_actors = config["NUM_STEPS"], config["NUM_ACTORS"]
+        if predicting:
+            # E3T's partner predictor (11-27): its own Adam (no clipping, eps 1e-5, constant LR: official code), and
+            # per actor the history of (own observation, other seat's action) pairs, fresh at the start
+            predictor = e3p.PartnerPredictor()
+            rng, predictor_rng = jax.random.split(rng)
+            predictor_state = TrainState.create(
+                apply_fn=predictor.apply,
+                params=e3p.init_variables(predictor_rng, obs_shape, predictor),
+                tx=optax.adam(pred_lr, eps=1e-5),
+            )
+            init_history = e3p.fresh_history(
+                jnp.stack([obsv[a] for a in env.agents]).reshape(-1, *obs_shape)
+            )
+            # predictor carry: (train state, history observations (actors, k, ...), history actions (actors, k))
+            init_predictor_carry = (predictor_state, *init_history)
+        else:
+            init_predictor_carry = jnp.zeros(())
+
+        def _partner_inputs(predictor_params, history_obs, history_actions, obs_batch, ego_mask, key):
+            """Each actor's partner distribution: the ego seat's prediction from its history, a random one for the
+            copy seat (computed for the ego actors only, one per env)."""
+            ego_actor = jnp.argmax(ego_mask.reshape(env.num_agents, -1), axis=0) * config["NUM_ENVS"] + jnp.arange(
+                config["NUM_ENVS"]
+            )
+            ego_prediction = e3p.predict(
+                predictor,
+                predictor_params,
+                history_obs[ego_actor],
+                history_actions[ego_actor],
+                obs_batch[ego_actor],
+            )
+            predicted = jnp.zeros((num_actors, e3p.NUM_ACTIONS)).at[ego_actor].set(ego_prediction)
+            random_input = e3p.random_action_distribution(key, num_actors)
+            return jnp.where(ego_mask[:, None], predicted, random_input)
+
+        def _other_seat(values):
+            """Per actor, the value of the other seat of its env (actors are agent-major, two agents)."""
+            return jnp.roll(values, config["NUM_ENVS"], axis=0)
+
+        def _train_predictor(predictor_state, start_history_obs, traj_obs, steps, key):
+            """Cross-entropy on every actor's (history, current observation) -> the other seat's action, E3T_PRED_EPOCHS
+            passes over the batch in E3T_PRED_MINIBATCHES minibatches of actors."""
+            return e3p.train_epochs(
+                predictor,
+                predictor_state,
+                start_history_obs,
+                traj_obs,
+                steps.history_index,
+                steps.history_actions,
+                steps.label,
+                key,
+                pred_epochs,
+                pred_minibatches,
+            )
 
         def _compute_population_actions(
             population_indices,
@@ -958,14 +1146,18 @@ def make_train(config):
             obs_batch,
             last_done,
             action_rng,
+            partners=None,
         ):
+            # partners: FCP.priority=official's population with the learner appended (index population_size)
             actor_population_indices = jnp.tile(population_indices, env.num_agents)
             action_rngs = jax.random.split(action_rng, config["NUM_ACTORS"])
+            last_partner = population_size - 1 if partners is None else population_size
+            partners = population_params if partners is None else partners
 
             def _compute_one(policy_index, hidden, obs, done, key):
                 params = jax.tree.map(
-                    lambda values: values[jnp.minimum(policy_index, population_size - 1)],
-                    population_params,
+                    lambda values: values[jnp.minimum(policy_index, last_partner)],
+                    partners,
                 )
                 next_hidden, pi, _ = network.apply(
                     params,
@@ -977,9 +1169,11 @@ def make_train(config):
                 )
                 key, random_key = jax.random.split(key)
                 action = pi.sample(seed=key).squeeze()
-                # a slot past the checkpoints is the random partner
+                # a slot past the checkpoints is the random partner (none with FCP.priority=official, whose index
+                # population_size is the learner itself)
                 random_action = jax.random.randint(random_key, (), 0, pi.logits.shape[-1])
-                action = jnp.where(policy_index >= population_size, random_action, action)
+                if not official_priority:
+                    action = jnp.where(policy_index >= population_size, random_action, action)
                 return next_hidden.squeeze(0), action
 
             return jax.vmap(_compute_one)(
@@ -992,8 +1186,20 @@ def make_train(config):
 
         # TRAIN LOOP
         def _update_step(runner_state, unused):
+            # FCP.priority=official: the learner as it starts this rollout is the self-play partner (index
+            # population_size); its parameters stay fixed during the rollout, so it is the live learner (11-30)
+            rollout_partners = (
+                jax.tree.map(
+                    lambda population, own: jnp.concatenate([population, own[jnp.newaxis]]),
+                    population_params,
+                    runner_state[0].params,
+                )
+                if official_priority
+                else None
+            )
+
             # COLLECT TRAJECTORIES
-            def _env_step(runner_state, unused):
+            def _env_step(runner_state, step_index):
                 (
                     train_state,
                     env_state,
@@ -1008,6 +1214,7 @@ def make_train(config):
                     partner_params,
                     partner_returns,
                     upd_state,
+                    predictor_carry,
                 ) = runner_state
 
                 # SELECT ACTION
@@ -1021,11 +1228,46 @@ def make_train(config):
                     obs_batch[np.newaxis, :],
                     last_done[np.newaxis, :],
                 )
+                if predicting:
+                    # the ego seat's a_hat_p from its history, a random a_hat_e for the copy seat (11-27)
+                    predictor_state, history_obs, history_actions, history_index = predictor_carry
+                    rng, input_rng = jax.random.split(rng)
+                    ego_mask = _make_train_mask(train_agent_indices)
+                    policy_input = _partner_inputs(
+                        predictor_state.params, history_obs, history_actions, obs_batch, ego_mask, input_rng
+                    )
+                    ac_in = (*ac_in, policy_input[np.newaxis, :])
 
                 hstate, pi, value = network.apply(train_state.params, hstate, ac_in)
                 policy_action = pi.sample(seed=policy_rng).squeeze(0)
                 log_prob = pi.log_prob(policy_action[jnp.newaxis, :]).squeeze(0)
-                if e3t:
+                if predicting:
+                    # the copy seat: soft copy fed a_hat_e, mixed with a uniform random policy (E3T eq. 5); its
+                    # behaviour log-probability is the mixture's, (1 - eps) pi_copy(a | s, a_hat_e) + eps / |A|
+                    sample_rng, mix_rng, random_rng = jax.random.split(population_action_rng, 3)
+                    population_hstate, partner_pi, _ = network.apply(
+                        partner_params, population_hstate, ac_in
+                    )
+                    population_action = partner_pi.sample(seed=sample_rng).squeeze(0)
+                    random_action = jax.random.randint(
+                        random_rng, population_action.shape, 0, partner_pi.logits.shape[-1]
+                    )
+                    population_action = jnp.where(
+                        jax.random.uniform(mix_rng, population_action.shape) < e3t_epsilon,
+                        random_action,
+                        population_action,
+                    )
+                    partner_probs = jax.nn.softmax(partner_pi.logits.squeeze(0), axis=-1)
+                    mixture = (1.0 - e3t_epsilon) * jnp.take_along_axis(
+                        partner_probs, population_action[:, None], axis=-1
+                    ).squeeze(-1) + e3t_epsilon / partner_probs.shape[-1]
+                    action = jnp.where(ego_mask, policy_action, population_action)
+                    log_prob = jnp.where(
+                        ego_mask,
+                        pi.log_prob(action[jnp.newaxis, :]).squeeze(0),
+                        jnp.log(mixture),
+                    )
+                elif e3t:
                     # the partner: the learner itself, mixed with a random policy
                     sample_rng, mix_rng, random_rng = jax.random.split(population_action_rng, 3)
                     population_hstate, partner_pi, _ = network.apply(
@@ -1054,9 +1296,13 @@ def make_train(config):
                         obs_batch,
                         last_done,
                         population_action_rng,
+                        rollout_partners,
                     )
                 train_mask = _make_train_mask(train_agent_indices)
-                action = jnp.where(train_mask, policy_action, population_action)
+                if predicting:  # both seats are trained (11-27)
+                    train_mask = jnp.ones_like(train_mask)
+                else:
+                    action = jnp.where(train_mask, policy_action, population_action)
                 env_act = unbatchify(
                     action, env.agents, config["NUM_ENVS"], env.num_agents
                 )
@@ -1112,9 +1358,14 @@ def make_train(config):
                     0,
                     env.num_agents,
                 )
-                sampled_population = sample_partners(
-                    population_rng, partner_returns, (config["NUM_ENVS"],)
-                )
+                if official_priority:
+                    sampled_population, sampled_train_agents = sample_slots(
+                        population_rng, partner_returns, (config["NUM_ENVS"],)
+                    )
+                else:
+                    sampled_population = sample_partners(
+                        population_rng, partner_returns, (config["NUM_ENVS"],)
+                    )
                 next_train_agent_indices = jnp.where(
                     done["__all__"], sampled_train_agents, train_agent_indices
                 )
@@ -1138,7 +1389,35 @@ def make_train(config):
                     obs_batch,
                     info,
                     train_mask,
+                    policy_input if predicting else None,
                 )
+                if predicting:
+                    # what the predictor learns from at this step, then the histories move on: each actor's own
+                    # observation and its partner's executed action; a finished episode starts the next one from a
+                    # fresh history (its first observation repeated, stay), the ego seat drawn anew
+                    label = _other_seat(action)
+                    ego_nll = -jnp.log(
+                        jnp.take_along_axis(policy_input, label[:, None], axis=-1).squeeze(-1) + 1e-8
+                    )
+                    predictor_step = PredictorStep(
+                        history_index,
+                        history_actions,
+                        label,
+                        ego_mask,
+                        ego_nll,
+                        (jnp.argmax(policy_input, axis=-1) == label).astype(jnp.float32),
+                    )
+                    history_obs, history_actions, history_index = e3p.advance_history(
+                        history_obs,
+                        history_actions,
+                        history_index,
+                        obs_batch,
+                        label,
+                        step_index + e3p.HISTORY,
+                        done_batch,
+                        jnp.stack([obsv[a] for a in env.agents]).reshape(-1, *obs_shape),
+                    )
+                    predictor_carry = (predictor_state, history_obs, history_actions, history_index)
                 runner_state = (
                     train_state,
                     env_state,
@@ -1153,13 +1432,34 @@ def make_train(config):
                     partner_params,
                     partner_returns,
                     upd_state,
+                    predictor_carry,
                 )
+                if predicting:
+                    return runner_state, (transition, predictor_step)
                 return runner_state, transition
 
             initial_hstate = runner_state[5]
-            runner_state, traj_batch = jax.lax.scan(
-                _env_step, runner_state, None, config["NUM_STEPS"]
-            )
+            if predicting:
+                # history slots index each actor's stream [history at the rollout start (k rows), this rollout's
+                # observations]: at the start they are the first k rows
+                predictor_state, history_obs, history_actions = runner_state[13][:3]
+                start_history_obs = history_obs
+                runner_state = (
+                    *runner_state[:13],
+                    (
+                        predictor_state,
+                        history_obs,
+                        history_actions,
+                        e3p.start_index(num_actors),
+                    ),
+                )
+                runner_state, (traj_batch, predictor_steps) = jax.lax.scan(
+                    _env_step, runner_state, jnp.arange(num_steps)
+                )
+            else:
+                runner_state, traj_batch = jax.lax.scan(
+                    _env_step, runner_state, None, config["NUM_STEPS"]
+                )
 
             # CALCULATE ADVANTAGE
             (
@@ -1176,6 +1476,7 @@ def make_train(config):
                 partner_params,
                 partner_returns,
                 upd_state,
+                predictor_carry,
             ) = runner_state
             last_obs_batch = jnp.stack([last_obs[a] for a in env.agents]).reshape(
                 -1, *env.observation_space(env.agents[0]).shape
@@ -1184,6 +1485,19 @@ def make_train(config):
                 last_obs_batch[np.newaxis, :],
                 last_done[np.newaxis, :],
             )
+            if predicting:  # the bootstrap value sees the inputs its seat would act on next
+                predictor_state, history_obs, history_actions, _ = predictor_carry
+                predictor_carry = (predictor_state, history_obs, history_actions)
+                rng, input_rng = jax.random.split(rng)
+                last_input = _partner_inputs(
+                    predictor_state.params,
+                    history_obs,
+                    history_actions,
+                    last_obs_batch,
+                    _make_train_mask(train_agent_indices),
+                    input_rng,
+                )
+                ac_in = (*ac_in, last_input[np.newaxis, :])
             _, _, last_val = network.apply(train_state.params, hstate, ac_in)
             last_val = last_val.squeeze()
 
@@ -1221,10 +1535,13 @@ def make_train(config):
                     def _loss_fn(params, init_hstate, traj_batch, gae, targets):
                         train_mask = jax.lax.stop_gradient(traj_batch.train_mask)
                         # RERUN NETWORK
+                        inputs = (traj_batch.obs, traj_batch.done)
+                        if traj_batch.policy_input is not None:  # E3T with partner prediction: same inputs as acting
+                            inputs = (*inputs, traj_batch.policy_input)
                         _, pi, value = network.apply(
                             params,
                             init_hstate.squeeze(),
-                            (traj_batch.obs, traj_batch.done),
+                            inputs,
                         )
 
                         log_prob = pi.log_prob(traj_batch.action)
@@ -1314,6 +1631,14 @@ def make_train(config):
                 )
                 return update_state, total_loss
 
+            if predicting:
+                # the partner predictor first (official order), on this batch, apart from the policy (11-27)
+                rng, predictor_rng = jax.random.split(rng)
+                predictor_state, predictor_loss, predictor_accuracy = _train_predictor(
+                    predictor_carry[0], start_history_obs, traj_batch.obs, predictor_steps, predictor_rng
+                )
+                predictor_carry = (predictor_state, *predictor_carry[1:])
+
             update_state = (
                 train_state,
                 initial_hstate,
@@ -1361,9 +1686,9 @@ def make_train(config):
                 "value_loss": value_loss,
                 "actor_loss": actor_loss,
                 "entropy": entropy,
-                "learning_rate": learning_rate_fn(
+                "learning_rate": jnp.asarray(learning_rate_fn(
                     update_step * config["NUM_MINIBATCHES"] * config["UPDATE_EPOCHS"]
-                ),
+                )),
                 "layout_change_events": (
                     traj_batch.info["layout_changed"].sum() / env.num_agents
                 ),
@@ -1371,6 +1696,15 @@ def make_train(config):
                     traj_batch.info["recipe_changed"].sum() / env.num_agents
                 ),
             }
+            if predicting:
+                ego = predictor_steps.ego.astype(jnp.float32)
+                metric.update(
+                    predictor_loss=predictor_loss,
+                    predictor_accuracy=predictor_accuracy,
+                    predictor_rollout_ce=(predictor_steps.rollout_nll * ego).sum() / ego.sum(),
+                    predictor_rollout_accuracy=(predictor_steps.rollout_correct * ego).sum() / ego.sum(),
+                    ppo_samples=traj_batch.train_mask.sum().astype(jnp.float32),
+                )
             rng = update_state[-1]
 
             def callback(metric):
@@ -1391,7 +1725,13 @@ def make_train(config):
                         f"update={update}/{config['NUM_UPDATES']} "
                         f"env_step={env_step} progress={progress:.1f}% "
                         f"sparse_episode_return={sparse_episode_return:.2f} "
-                        f"sparse_step_reward={sparse_step_reward:.4f}",
+                        f"sparse_step_reward={sparse_step_reward:.4f}"
+                        + (
+                            f" predictor_loss={float(metric['predictor_loss']):.4f}"
+                            f" predictor_accuracy={float(metric['predictor_accuracy']):.3f}"
+                            f" predictor_rollout_accuracy={float(metric['predictor_rollout_accuracy']):.3f}"
+                            if "predictor_loss" in metric else ""
+                        ),
                         flush=True,
                     )
 
@@ -1413,6 +1753,7 @@ def make_train(config):
                         train_state.params,
                         update_step,
                         seed_index,
+                        predictor_carry[0].params if predicting else None,
                         ordered=True,
                     )
                     return jnp.int32(0)
@@ -1424,7 +1765,15 @@ def make_train(config):
                     operand=None,
                 )
 
-            if prioritized:
+            if official_priority:
+                # fresh games every official iteration (pbt_model_pool.py:564-622)
+                rng, eval_rng = jax.random.split(rng)
+                partner_returns = jax.lax.cond(
+                    update_step % priority_interval == 0,
+                    lambda: evaluate_slots(train_state.params, eval_rng),
+                    lambda: partner_returns,
+                )
+            elif prioritized:
                 # this update's finished episodes, per partner, once per env: the
                 # LogWrapper fields come env-major (env, agent), the partner index
                 # agent-major (agent, env)
@@ -1460,6 +1809,7 @@ def make_train(config):
                 partner_params,
                 partner_returns,
                 upd_state,
+                predictor_carry,
             )
             return runner_state, metric
 
@@ -1478,6 +1828,7 @@ def make_train(config):
             network_params if e3t else jnp.zeros(()),
             init_partner_returns,
             init_upd,
+            init_predictor_carry,
         )
         runner_state, metric = jax.lax.scan(
             _update_step, runner_state, None, config["NUM_UPDATES"]
@@ -1509,6 +1860,9 @@ def run(config):
         if _upd(config):
             print(f"[{_timestamp()}] UPD: partner = own policy mixed with a random one, eps ~ U(0,1), "
                   f"bias prob {config.get('UPD_BIAS_PROB', 0.5)}", flush=True)
+        elif _e3t_prediction(config):
+            print(f"[{_timestamp()}] E3T with partner prediction: partner = own soft copy fed a random a_hat_e, "
+                  f"epsilon {config['E3T_EPSILON']}, both seats trained", flush=True)
         else:
             print(f"[{_timestamp()}] E3T: partner = own policy, epsilon {config['E3T_EPSILON']}", flush=True)
     else:
@@ -1565,12 +1919,21 @@ def run(config):
         out = jax.block_until_ready(train_vmap(rngs, seed_indices, population_params))
 
     model_state = out["runner_state"][0]
+    # E3T with partner prediction (11-27): the predictor's parameters go into the same checkpoint file
+    predictor_params = out["runner_state"][13][0].params if _e3t_prediction(config) else None
+
+    def final_params(i):
+        params = jax.tree.map(lambda x: x[i], model_state.params)
+        if predictor_params is not None:
+            params = e3p.join_checkpoint(params, jax.tree.map(lambda x: x[i], predictor_params))
+        return params
+
     checkpoint_paths = []
     if save_dir is not None:
         from jaxmarl.wrappers.baselines import save_params
 
         for i in range(num_seeds):
-            params = jax.tree.map(lambda x: x[i], model_state.params)
+            params = final_params(i)
             checkpoint_path = os.path.join(
                 save_dir,
                 f"{checkpoint_prefix}_{experiment_name}_seed{config['SEED']}_"
@@ -1585,7 +1948,7 @@ def run(config):
 
     recording_enabled = bool(config.get("RECORD_FINAL_EPISODE", True))
     if recording_enabled and wandb_enabled:
-        params = jax.tree.map(lambda x: x[0], model_state.params)
+        params = final_params(0)
         video_filename = (
             f"{checkpoint_prefix}_{layout_name}_seed{config['SEED']}_"
             "vmap0_final_episode.mp4"

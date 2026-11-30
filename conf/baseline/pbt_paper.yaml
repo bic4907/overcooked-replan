@@ -1,0 +1,40 @@
+# @package _global_
+# PBT as Carroll et al. (NeurIPS 2019, arXiv 1910.05789, app. D and Table 4) and human_aware_rl (neurips2019
+# branch: pbt/pbt.py, experiments/pbt_experiments.sh) run it, on baselines/Population/pp_overcooked_v3.py
+# PBT_SCHEDULE=pairs (make_train_pbt_pairs; 11-27, user). Ours as for every method: the RNN actor-critic, the env
+# (450-step episodes) and the step budget (3e7 per member: TOTAL_TIMESTEPS = 3 x 3e7 all env steps, on the command
+# line). pbt.yaml (our earlier PBT) is kept.
+# 11-30 (user: JaxMARL has no PBT, so the paper; where it is silent, the official code): the paper's values
+# (app. D, app. C's PPO values common to every agent, Table 4), except the learning rate (Table 4 gives one per
+# layout, 8e-4 to 3e-3, none of them our kitchens: user 11-30, our usual 2.5e-4, kept constant as Carroll's PBT so that
+# its mutation means something) and UPDATE_EPOCHS (user 11-30: 6 for every new method).
+# NB (11-27, code reading): in human_aware_rl (and the MEP fork) the PPO loss is built once, by create_model ->
+# ppo2.learn() without ent_coef / vf_coef / max_grad_norm, so it keeps learn()'s defaults ent_coef 0.0, vf_coef 0.5,
+# max_grad_norm 0.5 (baselines_utils.py create_model; later learn(model_fn=lambda **_: model) ignores the configured
+# values, so PBT's ENTROPY / VF_COEF mutations change nothing there). The stated values are used here (user 11-30).
+ALGORITHM: PBT
+PBT_SCHEDULE: pairs
+PP_SIZE: 3                 # app. D "a population of 3 agents"; script POPULATION_SIZE=3
+PBT_SELECTION_GAMES: 6     # not in the paper; script NUM_SELECTION_GAMES=6 (pbt.py:187 default 10)
+PBT_RESAMPLE_PROB: 0.33    # app. D "a 33% chance"; pbt.py:183 RESAMPLE_PROB
+PBT_MAX_EPOCHS: 20         # ours: a cap on the mutated epoch count (static shapes); Carroll has none
+LR: 0.00025                # user 11-30: our usual LR (Table 4: 2e-3 / 8e-4 / 8e-4 / 3e-3 / 1e-3 per layout; app. D
+                           # "initialized = 5e-3"); constant, PBT scales it (pbt.py: no LR_ANNEALING)
+ANNEAL_LR: false
+ENT_COEF: 0.5              # app. D "entropy coefficient (initialized = 0.5)"; pbt.py:214
+CLIP_EPS: 0.05             # app. D "clipping (initialized = 0.05)"; pbt.py:229 (also the value clip)
+GAE_LAMBDA: 0.98           # app. D "lambda (initialized = 0.98)"; pbt.py:223
+MAX_GRAD_NORM: 0.1         # app. C (PPO parameters common to all layouts: "maximum gradient norm (= 0.1)"); pbt.py:226
+VF_COEF: 0.1               # app. D "value function coefficient (initialized = 0.1)" (= pbt.py:217; script 0.5)
+GAMMA: 0.99                # app. C "gamma (= 0.99)"; pbt.py:220
+UPDATE_EPOCHS: 6           # user 11-30 (app. D "gradient steps per minibatch per PPO update (initialized = 8)")
+# Batch (Table 4: 50 parallel envs, 10 minibatches of 2000, 40000 env steps per pairing's PPO run; i.e. one 400-step
+# episode on each of the 50 envs per PPO update = 20000, two updates per run). Here: 50 envs, one 450-step episode each
+# per update (NUM_STEPS = the episode length; 22500 env steps, the trainee's seat only), 10 minibatches of 5 envs
+# (2250 samples, the paper's 2000 x 450 / 400), PPO_RUN_UPDATES = 2 updates per pairing (45000 env steps).
+NUM_ENVS: 50               # Table 4 caption "50 parallel environments" (script fixed_mdp: 30)
+NUM_STEPS: 450             # one episode per update, as 20000 / 50 = 400 = Carroll's horizon
+NUM_MINIBATCHES: 10        # Table 4 "# Minibatches 10" (minibatch 2000 there)
+PPO_RUN_UPDATES: 2         # Table 4 "PPO iter. timesteps 40000" = 2 x 20000 (script fixed_mdp: 36000 / 12000 = 3)
+CHECKPOINT_FRACTIONS: []
+CHECKPOINT_INIT: false

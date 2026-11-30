@@ -88,10 +88,17 @@ def parse_args(default_architecture="cnn"):
             "<architecture>_<layout>_seed<seed>.json)."
         ),
     )
+    # 11-27 (user: every evaluation samples its actions): sampling is the default; --greedy selects the
+    # highest-probability action (the default before 11-27); --stochastic is still accepted and changes nothing.
     parser.add_argument(
         "--stochastic",
         action="store_true",
-        help="Sample actions instead of selecting the highest-probability action.",
+        help="Sample actions (the default since 11-27; kept for old commands).",
+    )
+    parser.add_argument(
+        "--greedy",
+        action="store_true",
+        help="Select the highest-probability action instead of sampling.",
     )
     parser.add_argument(
         "--gif",
@@ -117,7 +124,9 @@ def parse_args(default_architecture="cnn"):
         help="Use the 30-channel countdown-only observation.",
     )
     add_adaptation_metric_args(parser)
-    return parser.parse_args()
+    args = parser.parse_args()
+    args.stochastic = not args.greedy
+    return args
 
 
 def resolve_checkpoint(
@@ -169,7 +178,13 @@ def evaluate_episode(
         obs, state = env.reset(reset_key, episode=episode_index)
     else:
         obs, state = env.reset(reset_key)
-    if isinstance(hidden_size, (tuple, list)):
+    # 11-27: a pair with an E3T partner-predicting seat (eval_wandb_crossplay_overcooked_v3.SeatPolicies) starts each
+    # seat from its own state and records every executed joint action (observe); other policies have neither
+    initial_hidden = getattr(policy, "initial_hidden", None)
+    observe = getattr(policy, "observe", None)
+    if initial_hidden is not None:
+        hidden = initial_hidden()
+    elif isinstance(hidden_size, (tuple, list)):
         hidden = tuple(
             ScannedRNN.initialize_carry(1, agent_hidden_size)
             for agent_hidden_size in hidden_size
@@ -221,6 +236,8 @@ def evaluate_episode(
             action_key,
         )
         action = action.squeeze(0)
+        if observe is not None:
+            hidden = observe(hidden, action)
         actions = {agent: action[i] for i, agent in enumerate(env.agents)}
 
         obs, state, reward, done, info = env_step(step_key, state, actions)

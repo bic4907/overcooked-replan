@@ -1,0 +1,38 @@
+# @package _global_
+# MEP stage 2 as its paper (Zhao et al., AAAI 2023, sec. 3.4, app. D) and official code run it (README stage-2 command +
+# human_aware_rl/pbt/pbt_model_pool.py), on baselines/BR/fcp_overcooked_v3.py FCP.priority=official (11-27 / 11-30,
+# user). The partners: each member's first / middle / best checkpoints (fcp_pick_population.py --selection mep_official
+# into FCP.population_dir, on the command line), all of them read here (evenly_spaced keeps up to 3 per policy), and the
+# learner itself as one more partner (official agent0). Each (partner, learner seat) slot is drawn with
+# p ~ rank(1 / R, dense)^3, R the mean sparse return of 6 fresh games per slot, before training and every official
+# iteration (N + 1 PPO runs of PPO_RUN_UPDATES updates). The learner trains its own seat only, as our best responses.
+# Budget: official TOTAL_STEPS_PER_AGENT x sqrt(POPULATION_SIZE) learner env steps (pbt_model_pool.py:173; POPULATION_SIZE
+# = 15 partners + the learner = 16: 4 x a member's 3e7) -- TOTAL_TIMESTEPS on the command line (palette_1103_args.sh mbo).
+# PPO as stage 1 (mep_population_paper.yaml; the paper lists one set of hyperparameters, the README runs stage 2 with the
+# stage-1 values): the paper's where it gives one, else the official config (pbt_model_pool.py); UPDATE_EPOCHS the
+# user's 6 (11-30). NB: the official TF loss kept ppo2.learn()'s defaults ent_coef 0.0 / vf_coef 0.5 / max_grad_norm
+# 0.5 (create_model builds it without them; see mep_population_paper.yaml); the stated values are used (user 11-30).
+ALGORITHM: MEP
+LR: 0.0008            # app. D; README LR=8e-4; constant (no LR annealing in the official code)
+ANNEAL_LR: false
+CLIP_EPS: 0.05        # app. D; pbt_model_pool.py:225
+MAX_GRAD_NORM: 0.1    # app. D; pbt_model_pool.py:222
+VF_COEF: 0.1          # app. D (= pbt_model_pool.py:213; README VF_COEF=0.5)
+ENT_COEF: 0.5         # not in the paper; pbt_model_pool.py:192 ENTROPY (stage-2 ENTROPY_POOL = 0: no population entropy)
+GAE_LAMBDA: 0.98      # not in the paper; pbt_model_pool.py:219 LAM
+GAMMA: 0.99           # app. D
+UPDATE_EPOCHS: 6      # user 11-30 (pbt_model_pool.py:186 STEPS_PER_UPDATE 8, README fixed_mdp 5)
+# Batch (app. D: 50 envs, 10 minibatches of 2000, 40000 env steps a PPO run): 50 envs, one 450-step episode each per
+# update (22500 env steps), 10 minibatches of the 100 actors (10 actors x 450 steps, the learner's seat -- about half
+# of them -- trained: ~2250 samples), 2 updates a PPO run (45000 env steps).
+NUM_ENVS: 50
+NUM_STEPS: 450
+NUM_MINIBATCHES: 10
+PPO_RUN_UPDATES: 2
+FCP:
+  selection: evenly_spaced
+  snapshots_per_policy: 3
+  population_prefix: pp
+  prioritized_beta: 3            # app. D "beta for prioritized sampling is 3"; README ALPHA=3.0
+  priority: official             # (partner, seat) slots incl. the learner, dense ranks, fresh evaluation games
+  priority_eval_games: 6         # README NUM_SELECTION_GAMES=6
