@@ -1,0 +1,61 @@
+# 11-02 (user: FCP must reproduce the paper first; no other snapshot settings). FCP as Strouse et al. 2021,
+# sec. 2.4: N=32 self-play partners differing only by seed; each kept at initialization (update 0), at the end,
+# and at the checkpoint closest to half its final return (checkpoints every 1% of training, as their 1e7 of 1e9).
+# BR: frozen partners sampled uniformly per episode (fcp_overcooked_v3.py), FCP.selection=half_reward.
+# Same palette alternating schedule, alert and length as palette_1027. Not committed.
+# Population seeds [6, 14, 22, 30] (one GPU; that GPU then trains the BR seeds whose number it made).
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: palette-sets-fcp-paper-population-w03g0
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: palette_pool
+  SEED:
+    values: [6, 14, 22, 30]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 180000000
+  REW_SHAPING_HORIZON:
+    value: 90000000
+  ENV_KWARGS.layout_mode:
+    value: periodic_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  recording:
+    value: disabled
+  ENTITY:
+    value: cilab-overcooked
+  WANDB_GROUP:
+    value: palette_pool
+  LAYOUT_REVISION:
+    value: palette-sets-1027
+  ALGORITHM:
+    value: IPPO-SP
+  CHECKPOINT_FRACTIONS:
+    value: [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.10, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.17, 0.18, 0.19, 0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.27, 0.28, 0.29, 0.30, 0.31, 0.32, 0.33, 0.34, 0.35, 0.36, 0.37, 0.38, 0.39, 0.40, 0.41, 0.42, 0.43, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.50, 0.51, 0.52, 0.53, 0.54, 0.55, 0.56, 0.57, 0.58, 0.59, 0.60, 0.61, 0.62, 0.63, 0.64, 0.65, 0.66, 0.67, 0.68, 0.69, 0.70, 0.71, 0.72, 0.73, 0.74, 0.75, 0.76, 0.77, 0.78, 0.79, 0.80, 0.81, 0.82, 0.83, 0.84, 0.85, 0.86, 0.87, 0.88, 0.89, 0.90, 0.91, 0.92, 0.93, 0.94, 0.95, 0.96, 0.97, 0.98, 0.99]
+  CHECKPOINT_INIT:
+    value: true
+  CHECKPOINT_RETURNS:
+    value: true
+  upload_final_checkpoint:
+    value: false
+  SAVES_DIR:
+    value: saves/fcp_paper_1102/population
+  PROJECT:
+    value: overcooked-v3-palette-sets-fcp-paper-alert-every20-rnn-1102_population
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.schedule_period=75
+  - ++ENV_KWARGS.transition_alert_scope=every
+  - ++ENV_KWARGS.transition_warning_steps=20
+  - ${args_no_hyphens}

@@ -19,12 +19,21 @@ scored on the same episodes.
     python experiment/notice/behavior_as_notice.py --layout split_0 --arm rnn
 
 Writes one JSON line per (episode triple, boundary) to outputs/notice/.
+
+With ``--partner h0`` the uninformed seat is instead the heuristic cook H0 of
+the preparation probe (same dials, held alert-blind as the probe holds it),
+so a learned agent's full-episode return with and without its notice is read
+beside the partner the probe uses. Each training seed then plays H0 in both
+seats; the files carry an ``_h0`` suffix so they sit beside the cross-play
+ones.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import sys
 import time
 from pathlib import Path
 
@@ -46,10 +55,12 @@ from common import (  # noqa: E402  (sibling module)
     fetch_policies,
     jensen_shannon,
     kitchen_of_phase,
+    H0_DIALS,
+    planner_controller,
     policy_controller,
     step_fn,
 )
-from baselines.adaptation_metrics import (  # noqa: E402
+from baselines.common.adaptation_metrics import (  # noqa: E402
     AdaptationMetricConfig,
     EpisodeAdaptationTrace,
     compute_transition_metrics,
@@ -59,8 +70,9 @@ from baselines.adaptation_metrics import (  # noqa: E402
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--layout", default="split_0", choices=BENCHMARK_LAYOUTS)
-    parser.add_argument("--arm", default="rnn", choices=("rnn", "fcp", "cnn"))
-    parser.add_argument("--seeds", type=int, default=6)
+    parser.add_argument("--arm", default="rnn", choices=("rnn", "rnn_a", "fcp", "cnn"))
+    parser.add_argument("--seeds", type=int, default=10, help="Training seeds to use, at most.")
+    parser.add_argument("--min-seeds", type=int, default=6, help="Fail below this many usable seeds.")
     parser.add_argument("--episodes", type=int, default=4, help="Episode keys per (pair, seat).")
     parser.add_argument("--max-steps", type=int, default=450)
     parser.add_argument("--greedy", action="store_true", help="Take the mode instead of sampling.")
@@ -68,7 +80,28 @@ def parse_args(argv=None):
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--artifact-dir", default="artifacts")
     parser.add_argument("--out-dir", default=str(ROOT / "outputs/notice"))
+    parser.add_argument("--entity", default=os.getenv("WANDB_ENTITY", "cilab-overcooked"))
+    parser.add_argument("--project", default="overcooked-v3-notice-behavior")
+    parser.add_argument("--group", default=None, help="W&B group; by default the kitchen.")
+    parser.add_argument("--wandb-mode", default=os.getenv("WANDB_MODE", "online"))
+    parser.add_argument(
+        "--partner", default="policy", choices=("policy", "h0"),
+        help="policy: another training seed of the arm (cross-play); h0: the probe's heuristic cook.",
+    )
+    parser.add_argument(
+        "--partner-knowledge", default="static", choices=("static", "schedule", "full"),
+        help="What H0 knows of the schedule, as in probe_preparation.py; static there.",
+    )
     return parser.parse_args(argv)
+
+
+def stem(args):
+    """The cell's file stem: the cross-play cells keep their names."""
+    suffix = ""
+    if args.partner == "h0":
+        # The probe's static H0 keeps the plain suffix; other knowledge names itself.
+        suffix = "_h0" + ("" if args.partner_knowledge == "static" else f"_{args.partner_knowledge}")
+    return f"behavior_{args.layout}_{args.arm}{suffix}"
 
 
 def make_player(env, controllers, steps):
@@ -99,13 +132,44 @@ def transitions(rewards, layout_index, config, kitchens):
     return {t.boundary: t for t in compute_transition_metrics(trace, config, kitchens)}
 
 
+def log_run(args, rows, episodes, meta, path):
+    """One W&B run per cell, carrying the kitchen's own means."""
+    import wandb
+
+    from summarize_behavior import layout_summary
+
+    summary = {
+        key: value
+        for key, value in layout_summary(rows, episodes).items()
+        if isinstance(value, (int, float))
+    }
+    with wandb.init(
+        entity=args.entity,
+        project=args.project,
+        group=args.group or args.layout,
+        job_type=args.arm,
+        name=stem(args).replace("_", "-"),
+        mode=args.wandb_mode,
+        tags=[args.layout, args.arm, rows[0]["family"]],
+        config=meta,
+    ) as run:
+        run.log(summary)
+        for key, value in summary.items():
+            run.summary[key] = value
+        artifact = wandb.Artifact(stem(args).replace("_", "-"), type="behavior")
+        for extra in (path, Path(path).with_name(f"{stem(args)}.episodes.jsonl"),
+                      Path(path).with_suffix(".meta.json")):
+            artifact.add_file(str(extra))
+        run.log_artifact(artifact)
+
+
 def main(argv=None):
     from jaxmarl._env import load_project_env
 
     load_project_env()
     args = parse_args(argv)
     family = args.layout.split("_")[0]
-    policies = fetch_policies(args.arm, args.layout, args.seeds, artifact_dir=args.artifact_dir)
+    policies = fetch_policies(args.arm, args.layout, args.seeds, args.min_seeds, artifact_dir=args.artifact_dir)
     config = policies[0][2]
     shape_params = policies[0][3]
     stochastic = not args.greedy
@@ -118,29 +182,41 @@ def main(argv=None):
         check_policy(envs["none"], cfg, params, 0)
     players = {}
     for observer, env in envs.items():
-        controllers = [policy_controller(env, config, shape_params, s, stochastic) for s in range(2)]
-        players[observer] = make_player(env, controllers, args.max_steps)
+        if args.partner == "h0":
+            # The learned agent in one seat, H0 in the other: one player per seating.
+            for seat in (0, 1):
+                controllers = [None, None]
+                controllers[seat] = policy_controller(env, config, shape_params, seat, stochastic)
+                controllers[1 - seat] = planner_controller(env, H0_DIALS, 1 - seat, args.partner_knowledge)
+                players[(observer, seat)] = make_player(env, controllers, args.max_steps)
+        else:
+            controllers = [policy_controller(env, config, shape_params, s, stochastic) for s in range(2)]
+            # Both seatings play the same two policies: one compilation serves them.
+            players[(observer, 0)] = players[(observer, 1)] = make_player(env, controllers, args.max_steps)
 
     horizon = int(envs["none"].phase_durations[0])
     metric_config = AdaptationMetricConfig(window=min(30, horizon // 2), horizon=horizon)
     kitchens = kitchen_of_phase(envs["none"])
     boundaries = change_boundaries(envs["none"], args.max_steps)
 
-    pairs = [(i, j) for i in range(args.seeds) for j in range(args.seeds) if i != j or args.self_play]
+    seeds = range(len(policies))
+    pairs = ([(i, None) for i in seeds] if args.partner == "h0"
+             else [(i, j) for i in seeds for j in seeds if i != j or args.self_play])
     rows = []
     episodes = []
     started = time.time()
     for informed, partner in pairs:
-        p_inf, p_par = policies[informed][3], policies[partner][3]
+        p_inf = policies[informed][3]
+        p_par = None if partner is None else policies[partner][3]
         for seat in (0, 1):
             seated = (p_inf, p_par) if seat == 0 else (p_par, p_inf)
             partner_seat = 1 - seat
-            base = args.seed + 100_000 * informed + 10_000 * partner + 1_000 * seat
+            base = args.seed + 100_000 * informed + 10_000 * (partner or 0) + 1_000 * seat
             keys = jnp.stack([jax.random.PRNGKey(base + e) for e in range(args.episodes)])
             ref_keys = jnp.stack([jax.random.PRNGKey(base + 500 + e) for e in range(args.episodes)])
-            control = players["none"](keys, seated)
-            notice = players[f"agent_{seat}"](keys, seated)
-            reference = players["none"](ref_keys, seated)
+            control = players[("none", seat)](keys, seated)
+            notice = players[(f"agent_{seat}", seat)](keys, seated)
+            reference = players[("none", seat)](ref_keys, seated)
             arms = dict(control=control, notice=notice, reference=reference)
             arms = {name: jax.tree_util.tree_map(np.asarray, value) for name, value in arms.items()}
             for e in range(args.episodes):
@@ -222,9 +298,9 @@ def main(argv=None):
             flush=True,
         )
 
-    out = Path(args.out_dir) / f"behavior_{args.layout}_{args.arm}.jsonl"
+    out = Path(args.out_dir) / f"{stem(args)}.jsonl"
     dump_jsonl(out, rows)
-    dump_jsonl(out.with_name(f"behavior_{args.layout}_{args.arm}.episodes.jsonl"), episodes)
+    dump_jsonl(out.with_name(f"{stem(args)}.episodes.jsonl"), episodes)
     meta = dict(
         vars(args),
         boundaries=boundaries,
@@ -234,6 +310,9 @@ def main(argv=None):
     )
     out.with_suffix(".meta.json").write_text(json.dumps(meta, indent=1))
     print(f"wrote {len(rows)} window rows and {len(episodes)} episodes to {out}")
+    if args.wandb_mode != "disabled":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        log_run(args, rows, episodes, meta, out)
     return 0
 
 

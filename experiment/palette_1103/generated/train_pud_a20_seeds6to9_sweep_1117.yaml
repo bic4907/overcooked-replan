@@ -1,0 +1,35 @@
+# 11-17 (PBT ran out of GPU memory on the 2080 Ti; GPUs must not idle): the UPD ten-seed fill (seeds 6-9) as a sweep
+program: outputs/monitor_scripts/sweep_job.sh
+name: overcooked-v3-palette-1103-alert-20-upd-train-seeds6to9
+method: grid
+parameters:
+  job:
+    values:
+      - "pud_a20:split_2_family:6"
+      - "pud_a20:split_2_family:7"
+      - "pud_a20:split_2_family:8"
+      - "pud_a20:split_2_family:9"
+      - "pud_a20:split_3_family:6"
+      - "pud_a20:split_3_family:7"
+      - "pud_a20:split_3_family:8"
+      - "pud_a20:split_3_family:9"
+      - "pud_a20:outage_2_family:6"
+      - "pud_a20:outage_2_family:7"
+      - "pud_a20:outage_2_family:8"
+      - "pud_a20:outage_2_family:9"
+      - "pud_a20:outage_3_family:6"
+      - "pud_a20:outage_3_family:7"
+      - "pud_a20:outage_3_family:8"
+      - "pud_a20:outage_3_family:9"
+      - "pud_a20:distance_2_family:6"
+      - "pud_a20:distance_2_family:7"
+      - "pud_a20:distance_2_family:8"
+      - "pud_a20:distance_2_family:9"
+      - "pud_a20:distance_3_family:6"
+      - "pud_a20:distance_3_family:7"
+      - "pud_a20:distance_3_family:8"
+      - "pud_a20:distance_3_family:9"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

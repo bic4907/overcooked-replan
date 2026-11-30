@@ -1,0 +1,52 @@
+# Leave one transform out (10-23, user): Blackout-0 = outage_0 with five changes of its family,
+# T1 plate pile dark; T2 serving window dark; T3 both onion piles dark; T4 the onion-side pot dark; T5 plate pile and window dark together.
+# Kitchens: jaxmarl/environments/overcooked_v3/layout_pools.py (LOTO_TRANSFORMS), pool loto_outage_0,
+# scenario conf/scenario/loto_outage_0.yaml; pictures outputs/loto_1023/outage_0_all.png.
+# A change exactly every 75 steps (periodic_schedule, A -> T -> A -> T' ..., each T drawn from the
+# allowed ones), alert on for the 20 steps before every change (transition_alert_scope every,
+# transition_warning_steps 20), change mask shown, 600-step episodes. Alert arm only, seeds 0-5.
+# Folds: pool_transforms = four of T1..T5 (the fifth held out) x SEED 0-5 = 30 runs. Hyperparameters as
+# family_pools_1022/partition_train.yaml except the training length: one map with 4 changes, 4e7 steps
+# (a 3e7 single-map run takes ~43 min on an RTX 3090) and REW_SHAPING_HORIZON 2e7 (half, as there).
+# Not committed.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: loto-outage_0-alert-every20-rnn-1023
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: loto_outage_0
+  ENV_KWARGS.pool_transforms:
+    values:
+      - T2+T3+T4+T5   # held out: T1
+      - T1+T3+T4+T5   # held out: T2
+      - T1+T2+T4+T5   # held out: T3
+      - T1+T2+T3+T5   # held out: T4
+      - T1+T2+T3+T4   # held out: T5
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 40000000
+  REW_SHAPING_HORIZON:
+    value: 20000000
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-loto-outage_0-alert-every20-rnn-1023_train
+  WANDB_GROUP:
+    value: loto_outage_0
+  LAYOUT_REVISION:
+    value: loto-outage_0-T1T5-1023
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ${args_no_hyphens}

@@ -184,7 +184,7 @@ def main():
             set_status("evaluation", layout=layout)
             evaluation_dir = ROOT / "evaluation/fcp_wide" / layout
             run_command(
-                [sys.executable, "baselines/IPPO/eval_crossplay_overcooked_v3.py",
+                [sys.executable, "baselines/Eval/eval_crossplay_overcooked_v3.py",
                  f"{args.entity}/overcooked-v3-fcp_train", "--algorithms", "FCP",
                  "--layout", layout, "--seeds", "0", "1", "2", "3", "4", "5",
                  "--episodes", "20", "--max-steps", "450", "--gpus", *args.gpus,

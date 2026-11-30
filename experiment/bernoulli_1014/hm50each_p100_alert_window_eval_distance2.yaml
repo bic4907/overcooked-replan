@@ -1,0 +1,53 @@
+# distance_2 run of this setting, queued after the six benchmark kitchens (10-15, user).
+# Six-seed cross-play of the Bernoulli-timed schedule (hm50each_p100), one alert, at step 50 (alert_window).
+# The evaluator reads the alert scope and the draw rule off each run's config and plays 600-step
+# episodes, each with its own change steps. Run after hm50each_p100_alert_window_train ends.
+# Drop and Recovery Time skip any change followed by another within the
+# 75-step horizon, so they cover only the changes with room after them.
+# distance_2 (Inversion-2) only = 1 run. Four evaluation workers share the GPU.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: bernoulli-hm50each-p100-alert-window-eval-6seed-distance2
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    value: distance_2
+  algorithms:
+    value: IPPO
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 600
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-bernoulli-hm50each-p100-ippo-alert-window-rnn-1015_eval
+  workers-per-gpu:
+    value: 4
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-bernoulli-hm50each-p100-ippo-alert-window-rnn-1015_train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - ${args_no_equals}

@@ -12,7 +12,7 @@ import numpy as np
 import wandb
 
 import jaxmarl
-from baselines.adaptation_metrics import (
+from baselines.common.adaptation_metrics import (
     EpisodeAdaptationTrace,
     adaptation_config_dict,
     adaptation_config_from_args,
@@ -27,7 +27,7 @@ from jaxmarl.environments.overcooked_v3.common import OvercookedActionsEnum
 from jaxmarl.viz.overcooked_v3_visualizer import OvercookedV3Visualizer
 
 try:
-    from baselines.IPPO.eval_wandb_crossplay_overcooked_v3 import (
+    from baselines.Eval.eval_wandb_crossplay_overcooked_v3 import (
         _artifact_reference,
         _observation_config,
         _policy_config,
@@ -45,6 +45,7 @@ except ModuleNotFoundError as error:
         raise
     ippo_dir = Path(__file__).resolve().parents[1] / "IPPO"
     sys.path.insert(0, str(ippo_dir))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Eval"))  # the shared evaluation scripts
     from eval_wandb_crossplay_overcooked_v3 import (
         _artifact_reference,
         _observation_config,

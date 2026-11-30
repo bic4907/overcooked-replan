@@ -53,6 +53,10 @@ EXPERIMENT_FOLDER: fcp
 FCP:
   # Train the population sweep with SAVES_DIR=<root>/fcp_population.
   population_dir: ${SAVES_DIR}/fcp_population
+  # evenly_spaced: snapshots_per_policy of each policy's snapshots, the final one kept.
+  # half_reward: update 0, the final one, and the one closest to half the final
+  # return (Strouse et al. 2021, sec. 2.4); needs CHECKPOINT_INIT/RETURNS in the population.
+  selection: evenly_spaced
   snapshots_per_policy: 3
   minimum_population_size: 2
   max_population_size: null

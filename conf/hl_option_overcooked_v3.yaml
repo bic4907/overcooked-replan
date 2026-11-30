@@ -1,0 +1,47 @@
+# 11-20 (user): piece A of the hierarchical agent, the option policy (baselines/HighLevel/option_train.py).
+# The env (ENV_KWARGS) and the network sizes are taken from the frozen baseline IPPO-RNN runs of SET at run time
+# (alert-20, palette_pool A + B-E, 450 steps), so they always match the partners; they are written into the run config.
+SET: split_2_family
+FROZEN_COND: alert-20          # project overcooked-v3-palette-1103-<cond>-train, METHODS["rnn"] of partner_eval.py
+FROZEN_SEEDS: [0, 1, 2, 3, 4, 5, 6]   # 11-20 user: IPPO seeds 0-6 train, 7-9 kept for evaluation
+PARTNER_GROUPS: 8              # env groups; each plays one frozen seed per episode (NUM_ENVS a multiple)
+INIT_FROM_IPPO: true           # trunk + actor from IPPO seed INIT_SEED (goal weights zero), critic heads fresh
+INIT_SEED: null                # null: FROZEN_SEEDS[SEED % len]
+
+OPTION_TIMEOUT: 40             # steps without success -> failure, new goal
+WRONG_PENALTY: 0.5             # completing another type ends the option with this penalty
+TIMEOUT_PENALTY: 0.0
+
+LR: 0.00025
+ANNEAL_LR: true
+LR_WARMUP: 0.05
+NUM_ENVS: 256
+NUM_STEPS: 128
+UPDATE_EPOCHS: 4
+NUM_MINIBATCHES: 16
+TOTAL_TIMESTEPS: 2e7
+CLIP_EPS: 0.2
+ENT_COEF: 0.01
+GAMMA: 0.99
+GAE_LAMBDA: 0.95
+VF_COEF: 0.5
+MAX_GRAD_NORM: 0.25
+ACTIVATION: relu
+FC_DIM_SIZE: 128
+GRU_HIDDEN_DIM: 128
+SEED: 0
+NUM_SEEDS: 1
+LOG_INTERVAL: 10
+
+ALGORITHM: HL_OPTION
+ARCHITECTURE: rnn
+SAVES_DIR: saves/highlevel_1120/option
+upload_final_checkpoint: true
+ENTITY: ${oc.env:WANDB_ENTITY,cilab-overcooked}
+PROJECT: ${oc.env:WANDB_PROJECT,overcooked-v3-palette-1103-alert-20-hl-train}
+wandb_mode: ${oc.env:WANDB_MODE,online}
+WANDB_GROUP: hl_option
+WANDB_TAGS: []
+RUN_NAME: null
+RUN_NAME_SUFFIX: ""             # 11-24: appended to the run name (variants of one set x seed)
+NOTES: null

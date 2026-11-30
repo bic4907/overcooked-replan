@@ -236,6 +236,29 @@ def _with_static_objects(phase, static_objects, phase_class):
     )
 
 
+def _off_walls(phase, static_objects):
+    """The phase with any starting cell its edit covered moved to the first
+    free neighbour (up, down, left, right), so a wall may land where a cook
+    starts. The cooks carry their places across a change, so these cells only
+    matter when a phase is installed afresh, or as the fallback of the cook
+    the edit walls in."""
+    taken = {tuple(p) for p in phase.agent_positions}
+    moved = []
+    for x, y in phase.agent_positions:
+        if static_objects[y, x] != StaticObject.EMPTY:
+            for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+                nx, ny = x + dx, y + dy
+                if (0 <= ny < static_objects.shape[0] and 0 <= nx < static_objects.shape[1]
+                        and static_objects[ny, nx] == StaticObject.EMPTY and (nx, ny) not in taken):
+                    taken.add((nx, ny))
+                    x, y = nx, ny
+                    break
+        moved.append((x, y))
+    if moved == [tuple(p) for p in phase.agent_positions]:
+        return phase
+    return dataclasses.replace(phase, agent_positions=tuple(moved))
+
+
 def register_diagnostic_layouts():
     """Register every cell of the diagnostic. Returns the names registered."""
     from jaxmarl.environments.overcooked_v3.dynamic_layouts import (
@@ -277,6 +300,42 @@ def register_diagnostic_layouts():
         static_b = np.asarray(phases[sequence.index(1)].layout.static_objects)
         register(f"rs_{base_layout}_a", single_map(phases, static_a))
         register(f"rs_{base_layout}_b", single_map(phases, static_b))
+
+    # The random-placement controls: the benchmark's own kitchen, operator and
+    # edit size, with the edit put at a random spot. Only phase B changes, so
+    # the schedule, recipes and starting cells stay the benchmark's.
+    from jaxmarl.environments.overcooked_v3.random_placement_data import RANDOM_PLACEMENTS
+    from jaxmarl.environments.overcooked_v3.tile_effect_data import TILE_EFFECTS
+
+    codes = {" ": StaticObject.EMPTY, "W": StaticObject.WALL, "X": StaticObject.GOAL,
+             "P": StaticObject.POT, "R": StaticObject.RECIPE_INDICATOR,
+             "N": StaticObject.BLOCKER, "B": StaticObject.PLATE_PILE}
+    # The single-tile edits (tile_effect_data) are built the same way, under
+    # their own prefix.
+    families = [("rs_v3", RANDOM_PLACEMENTS), ("te_v3", TILE_EFFECTS)]
+    for prefix, base_layout, draws in (
+        (prefix, base, draws) for prefix, table in families for base, draws in table.items()
+    ):
+        if base_layout not in dynamic_layouts:
+            continue
+        phases = dynamic_layouts[base_layout].phases
+        sequence = phase_policy_sequence(base_layout)
+        static_a = np.asarray(phases[sequence.index(0)].layout.static_objects)
+        for name, edits in draws.items():
+            static_b = static_a.copy()
+            for y, x, tile in edits:
+                static_b[y, x] = (StaticObject.INGREDIENT_PILE_BASE + int(tile)
+                                  if tile.isdigit() else codes[tile])
+            register(
+                f"{prefix}_{base_layout}_{name}",
+                [
+                    phase if policy_index == 0
+                    else _off_walls(
+                        _with_static_objects(phase, static_b, DynamicLayoutPhase), static_b
+                    )
+                    for phase, policy_index in zip(phases, sequence)
+                ],
+            )
 
     # The drawn shifts, on kitchens that never had a designed one. They borrow
     # the benchmark's schedule so every cell fires the same boundaries.

@@ -1,0 +1,56 @@
+# Family pools (10-22, user): one policy per change family over its training maps;
+# a map drawn per episode, and at every change out of A one of the map's changes drawn at random.
+# Unseen map with the family's changes T1/T2: outage_unseen (one room round a pillar, plates and window at one end); 1 run(s).
+# Seed-wise cross-play over seeds 0-5 (6x6 pairs), 20 episodes of 600 steps, as in thick_wall_1022.
+# Layouts and pools: jaxmarl/environments/overcooked_v3/layout_pools.py. Not committed.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: family-blackout-alert-every20-eval-unseen-map
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    values:
+      - blackout_pool_unseen_map
+  source-layout:
+    value: blackout_pool
+  algorithms:
+    value: IPPO
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 600
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-family-blackout-alert-every20-rnn-1022_eval
+  run-label:
+    value: pool-unseen-map
+  workers-per-gpu:
+    value: 4
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-family-blackout-alert-every20-rnn-1022_train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - ${args_no_equals}

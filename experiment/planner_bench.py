@@ -12,8 +12,8 @@ import sys, json
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jax, numpy as np, jaxmarl
-from baselines.planner.planner import GreedyPlanner
-from baselines.planner.eval_planner import play
+from baselines.Planner.v1.planner import GreedyPlanner
+from baselines.Planner.v1.eval_planner import play
 
 BASE = {"split_0": 240.0, "split_1": 240.0, "outage_0": 336.7, "outage_1": 160.0,
         "distance_0": 260.0, "distance_1": 400.0}

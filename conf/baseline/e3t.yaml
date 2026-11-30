@@ -1,0 +1,11 @@
+# @package _global_
+# E3T (Yan et al. 2023) without its partner-prediction module, as ZSC-Eval runs it
+# (baselines/BR/fcp_overcooked_v3.py): the partner is a soft copy of the learner
+# (alpha 0.1) taking a random action with probability 0.5 each step; the RNN
+# self-play LR, entropy and GAE.
+ALGORITHM: E3T
+E3T_EPSILON: 0.5
+E3T_COPY: 0.1
+LR: 0.00025
+ENT_COEF: 0.01
+GAE_LAMBDA: 0.95

@@ -1,0 +1,19 @@
+# @package _global_
+# E3T (Yan et al. 2023) WITH its partner-prediction module (11-27; baselines/common/e3t_partner_prediction.py,
+# baselines/BR/fcp_overcooked_v3.py _e3t_prediction): the ego acts on its observation and the predicted action
+# distribution of its partner (context of the last 5 (own observation, partner action) pairs); the partner is a soft
+# copy of the learner (alpha 0.1 per update) fed a random distribution in place of the prediction, mixed with a uniform
+# random policy with weight E3T_EPSILON (palette_1103_args.sh sets it per kind: 0.0 / 0.1 / 0.3 / 0.5; 0.3 is the
+# official code's default RAND); both seats are trained (user 11-27). The RNN self-play LR, entropy and GAE as e3t.yaml.
+# The predictor: Adam at E3T_PRED_LR (null: LR, constant), E3T_PRED_EPOCHS x E3T_PRED_MINIBATCHES per update (null: the
+# PPO UPDATE_EPOCHS x NUM_MINIBATCHES), cross-entropy against the other seat's actual actions.
+ALGORITHM: E3T
+E3T_PARTNER_PREDICTION: true
+E3T_EPSILON: 0.3
+E3T_COPY: 0.1
+E3T_PRED_LR: null
+E3T_PRED_EPOCHS: null
+E3T_PRED_MINIBATCHES: null
+LR: 0.00025
+ENT_COEF: 0.01
+GAE_LAMBDA: 0.95

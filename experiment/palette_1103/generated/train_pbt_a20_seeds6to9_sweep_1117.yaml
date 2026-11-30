@@ -1,0 +1,35 @@
+# 11-17: the PBT ten-seed fill, seeds 6-9
+program: outputs/monitor_scripts/sweep_job.sh
+name: train_pbt_a20_seeds6to9_sweep_1117
+method: grid
+parameters:
+  job:
+    values:
+      - "pbt_a20:split_2_family:6"
+      - "pbt_a20:split_2_family:7"
+      - "pbt_a20:split_2_family:8"
+      - "pbt_a20:split_2_family:9"
+      - "pbt_a20:split_3_family:6"
+      - "pbt_a20:split_3_family:7"
+      - "pbt_a20:split_3_family:8"
+      - "pbt_a20:split_3_family:9"
+      - "pbt_a20:outage_2_family:6"
+      - "pbt_a20:outage_2_family:7"
+      - "pbt_a20:outage_2_family:8"
+      - "pbt_a20:outage_2_family:9"
+      - "pbt_a20:distance_2_family:6"
+      - "pbt_a20:distance_2_family:7"
+      - "pbt_a20:distance_2_family:8"
+      - "pbt_a20:distance_2_family:9"
+      - "pbt_a20:distance_3_family:6"
+      - "pbt_a20:distance_3_family:7"
+      - "pbt_a20:distance_3_family:8"
+      - "pbt_a20:distance_3_family:9"
+      - "pbt_a20:outage_3_family:6"
+      - "pbt_a20:outage_3_family:7"
+      - "pbt_a20:outage_3_family:8"
+      - "pbt_a20:outage_3_family:9"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

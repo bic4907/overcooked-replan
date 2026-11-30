@@ -1,0 +1,30 @@
+# Make-up for the observer=none distance cells that hit a GPU out of memory
+# on host 12ddeff36014 (13:48Z, 17:06Z, 18:00Z on 09-21). Same project, same
+# overrides. Delete the failed runs before running so nothing collides.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: ippo-rnn-perturbation-observer-none-0921
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - distance_far_2
+  SEED:
+    values: [0, 3]
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-ippo-rnn-perbutate-observer-none-0921_train
+  ARCHITECTURE:
+    value: rnn
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=none
+  - ++ENV_KWARGS.transition_observer=none
+  - ${args_no_hyphens}

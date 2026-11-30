@@ -1,0 +1,48 @@
+# Makeup for hm50_p02_no_alert_train: the runs of distance_1 it lost (seeds [1]), in the same
+# project. Deleted crashed runs are not handed out again by W&B, so the main
+# sweep was stopped 10-15 11:25 and these sweeps run what it misses.
+# Bernoulli-timed changes on the six benchmark kitchens, no alert (no_alert).
+# An episode is 600 steps; the kitchen changes none in the first 50 steps, then every step on its own with probability 2% (about 11 changes an episode)
+# (layout_mode bernoulli_schedule). The kitchens alternate A -> B -> A ...;
+# When changes come depends on the reset key alone: the same seed gives the
+# same change steps on every kitchen and under alert on and off, and every
+# episode its own. Training config otherwise the 0921 campaign's.
+# 6 kitchens x 6 seeds = 36 runs.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: bernoulli-hm50-p02-no-alert-rnn-1014-makeup-distance_1
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: distance_1
+  SEED:
+    values: [1]
+  ARCHITECTURE:
+    value: rnn
+  ENV_KWARGS.layout_mode:
+    value: bernoulli_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-bernoulli-hm50-p02-ippo-no-alert-rnn-1014_train
+  WANDB_GROUP:
+    value: bernoulli_schedule
+  LAYOUT_REVISION:
+    value: bernoulli-hm50-p02-1014
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=none
+  - ++ENV_KWARGS.transition_observer=none
+  - ++ENV_KWARGS.schedule_honeymoon_steps=50
+  - ++ENV_KWARGS.schedule_change_prob=0.02
+  - ${args_no_hyphens}

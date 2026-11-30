@@ -1,0 +1,51 @@
+# 10-28 18:5x (user: full seeds, 10): seeds 6-9 added to the 6-seed sweep in the same project.
+# Palette sets (10-27, user, palette.txt): one policy over six kitchens A (Partition 1/2,
+# Blackout 1/2, Inversion 1/2), a set drawn per episode, then A and one of the set's training
+# changes in turn (A-B-A-C..., repeats allowed). Two of each set's six changes B-G are held out
+# with a fixed seed (layout_pools.PALETTE_UNSEEN) and never appear in training (palette_pool_unseen).
+# A change exactly every 75 steps, alert on for the 20 steps before (as family_pools_1022), change
+# mask shown, 600-step episodes. Alert arm only, seeds 0-5. Training length as the family pools'
+# rule (3e7 per kitchen A): 6 x 3e7 = 1.8e8, shaping over the first half (9e7). Not committed.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: palette-sets-alert-every20-rnn-1027-s6to9
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: palette_pool
+  SEED:
+    values: [6, 7, 8, 9]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 180000000
+  REW_SHAPING_HORIZON:
+    value: 90000000
+  ENV_KWARGS.layout_mode:
+    value: periodic_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-palette-sets-alert-every20-rnn-1027_train
+  WANDB_GROUP:
+    value: palette_pool
+  LAYOUT_REVISION:
+    value: palette-sets-1027
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.schedule_period=75
+  - ++ENV_KWARGS.transition_alert_scope=every
+  - ++ENV_KWARGS.transition_warning_steps=20
+  - ${args_no_hyphens}

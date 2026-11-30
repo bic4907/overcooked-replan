@@ -21,15 +21,26 @@ SCENARIO_KEY = {"split": "Split", "outage": "Outage", "distance": "Distance"}
 ENDPOINTS = ("initiation", "completion")
 
 
-def summarize(rows, endpoint):
+def seed_rates(rows, endpoint):
+    """Endpoint rate per training seed under each arm, seeds in order."""
     seeds = sorted({r["seed"] for r in rows})
     per_seed = {arm: [] for arm in ("OFF", "ON")}
     for seed in seeds:
         for arm in per_seed:
             values = [r[endpoint] for r in rows if r["seed"] == seed and r["notice"] == arm]
             per_seed[arm].append(float(np.mean(values)))
-    off = np.array(per_seed["OFF"])
-    on = np.array(per_seed["ON"])
+    return np.array(per_seed["OFF"]), np.array(per_seed["ON"])
+
+
+def summarize(rows, endpoint, pooled=None):
+    """Six-seed statistics of one contrast.
+
+    ``pooled`` takes the per-seed rates directly, which is how a scenario's
+    two kitchens are combined: each seed's rate is the mean of its rate on
+    the two, so the seed stays the unit of uncertainty and the paired test
+    still has six differences.
+    """
+    off, on = seed_rates(rows, endpoint) if pooled is None else pooled
     delta = on - off
     off_lo, off_hi = seed_bootstrap_ci(off)
     on_lo, on_hi = seed_bootstrap_ci(on)
@@ -44,7 +55,7 @@ def summarize(rows, endpoint):
         delta_ci95=[float(d_lo), float(d_hi)],
         p_raw=float(sign_flip_p(delta)),
         n_pairs=int(sum(1 for r in rows if r["notice"] == "ON")),
-        seeds=len(seeds),
+        seeds=int(off.size),
     )
 
 
@@ -57,6 +68,7 @@ def main(argv=None):
     out = Path(args.out) if args.out else in_dir / "alert_preparation_data.json"
 
     records = []
+    families = {}
     for path in sorted(in_dir.glob("probe_*_seat*.jsonl")):
         rows = [json.loads(line) for line in path.open()]
         if not rows:
@@ -66,7 +78,16 @@ def main(argv=None):
         if head["family"] == "split":
             extras = {"partner_stayed": "partner_stayed"}
         if head["family"] == "distance":
-            extras = {"role_initiation": 1, "role_completion": 1}
+            # The two Inversion kitchens read different endpoints: the older
+            # one the supplier's role switch, the recipe-priority one which
+            # ingredient it stocks. Only score the ones this kitchen has.
+            extras = {
+                key: 1
+                for key in ("role_initiation", "role_completion",
+                            "priority_initiation", "priority_completion")
+                if key in head
+            }
+        seat = int(path.stem.split("seat")[-1])
         for endpoint in ENDPOINTS + tuple(extras):
             stats = summarize(rows, endpoint)
             records.append(
@@ -74,14 +95,43 @@ def main(argv=None):
                     scenario=SCENARIO_KEY[head["family"]],
                     scenario_name=head["scenario"],
                     layout=head["layout"],
+                    scope="kitchen",
                     algorithm=head["algorithm"],
                     arm=head["arm"],
                     endpoint=endpoint,
-                    informed_seat=int(path.stem.split("seat")[-1]),
+                    informed_seat=seat,
                     switch=sorted({r.get("switch", "") for r in rows}),
                     **stats,
                 )
             )
+            key = (SCENARIO_KEY[head["family"]], head["algorithm"], head["arm"], endpoint, seat)
+            families.setdefault(key, {"rows": [], "rates": []})
+            families[key]["rows"].extend(rows)
+            families[key]["rates"].append(seed_rates(rows, endpoint))
+
+    # The paper reports one estimate per scenario, so a family's two kitchens
+    # are averaged within each training seed before the six-seed statistics.
+    for (scenario, algorithm, arm, endpoint, seat), item in families.items():
+        rates = item["rates"]
+        if len(rates) < 2:
+            continue
+        off = np.mean([r[0] for r in rates], axis=0)
+        on = np.mean([r[1] for r in rates], axis=0)
+        stats = summarize(item["rows"], endpoint, pooled=(off, on))
+        records.append(
+            dict(
+                scenario=scenario,
+                scenario_name=item["rows"][0]["scenario"],
+                layout=scenario.lower(),
+                scope="family",
+                algorithm=algorithm,
+                arm=arm,
+                endpoint=endpoint,
+                informed_seat=seat,
+                kitchens=sorted({r["layout"] for r in item["rows"]}),
+                **stats,
+            )
+        )
     out.write_text(json.dumps(records, indent=1))
 
     print(

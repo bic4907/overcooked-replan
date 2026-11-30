@@ -1,0 +1,24 @@
+# @package _global_
+
+# Leave one transform out (10-23, user): split_0 with five changes T1..T5 of its
+# family (jaxmarl/environments/overcooked_v3/layout_pools.py, LOTO_TRANSFORMS).
+# A fold trains on four of them (pool_transforms, e.g. "T2+T3+T4+T5"; null =
+# all five); cancel_layout_changes true keeps the kitchen in A with every alert
+# on (the no-change baseline). A pool runs only under a periodic or Bernoulli
+# schedule.
+ENV_KWARGS:
+  layout: loto_split_0
+  max_steps: 600
+  random_agent_positions: false
+  layout_mode: periodic_schedule
+  schedule_period: 75
+  transition_alert_scope: every
+  transition_warning_steps: 20
+  pool_transforms: null
+  cancel_layout_changes: false
+RECORD_MAX_STEPS: 600
+
+EXPERIMENT: kitchen_split
+CONDITION: loto_split_0
+WANDB_GROUP: loto_split_0
+LAYOUT_REVISION: loto-split_0-T1T5-1023

@@ -1,0 +1,47 @@
+# Leave one transform out (10-23, user): Inversion-1 = distance_1 with five changes of its family,
+# T1 the top row's onions and windows swap; T2 near pair swaps, far ones to the lower side walls; T3 near pair swaps, far ones to the top corners; T4 only the near pair swaps (left half both onion piles, right half both windows); T5 near pair swaps, far ones half way in.
+# Kitchens: jaxmarl/environments/overcooked_v3/layout_pools.py (LOTO_TRANSFORMS), pool loto_distance_1,
+# scenario conf/scenario/loto_distance_1.yaml; pictures outputs/loto_1023/distance_1_all.png.
+# A change exactly every 75 steps (periodic_schedule, A -> T -> A -> T' ..., each T drawn from the
+# allowed ones), alert on for the 20 steps before every change (transition_alert_scope every,
+# transition_warning_steps 20), change mask shown, 600-step episodes. Alert arm only, seeds 0-5.
+# No-change baseline: the same pool and observation (31 channels), alerts and change mask on as in the
+# folds (each alert announces a change drawn from T1..T5), but cancel_layout_changes keeps the kitchen
+# in A all episode. SEED 0-5 = 6 runs, same project as the folds (told apart by
+# ENV_KWARGS.cancel_layout_changes / pool_transforms). Not committed.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: loto-distance_1-baseline-no-change-rnn-1023
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: loto_distance_1
+  ENV_KWARGS.cancel_layout_changes:
+    value: true
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 40000000
+  REW_SHAPING_HORIZON:
+    value: 20000000
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-loto-distance_1-alert-every20-rnn-1023_train
+  WANDB_GROUP:
+    value: loto_distance_1_baseline
+  LAYOUT_REVISION:
+    value: loto-distance_1-A-only-1023
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ${args_no_hyphens}

@@ -1,0 +1,8 @@
+# @package _global_
+# ZSC-Eval's best response to one selected biased partner's mid checkpoint (memory zsc-eval-original-rules: BRs for
+# the mid partners only; a final partner's denominator is its own w1 partner) on baselines/BR/fcp_overcooked_v3.py,
+# the FCP best-response hyperparameters; FCP.population_checkpoints names the mid checkpoint (command line).
+ALGORITHM: ZSC-BR
+ENT_COEF: 0.01
+FCP:
+  population_prefix: pp

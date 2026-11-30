@@ -1,0 +1,17 @@
+# 11-17: MEP best responses of outage_3_family, seeds 0-5 (mep_chain.sh)
+program: outputs/monitor_scripts/sweep_job.sh
+name: mep-br-outage_3_family
+method: grid
+parameters:
+  job:
+    values:
+      - "mbr_a20:outage_3_family:0"
+      - "mbr_a20:outage_3_family:1"
+      - "mbr_a20:outage_3_family:2"
+      - "mbr_a20:outage_3_family:3"
+      - "mbr_a20:outage_3_family:4"
+      - "mbr_a20:outage_3_family:5"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

@@ -61,6 +61,49 @@ Recipe Relay adds two more preview channels at the recipe indicator, one per
 ingredient, producing 33 channels so both agents observe the next recipe as
 well as the current one.
 
+## Palette map sets and evaluation plans
+
+The family-set experiments use hand-drawn map sets kept as text in
+`jaxmarl/environments/overcooked_v3/palette_layout_data.py`. Each set is a
+kitchen A followed by its changed kitchens B, C, …; a line of slashes (or
+backslashes) parts the training changes from the test changes, so a set may
+have any number of each (`palette_splits()`). The six family sets
+(`split_2_family`, `split_3_family`, `outage_2_family`, `outage_3_family`,
+`distance_2_family`, `distance_3_family`; partition, blackout, inversion) train
+on B–E and test on F, G. Sets added later are appended after them, so the flat
+phase index `7 * set + letter` of the six sets never changes: the Blackout 2 map
+tests `outage_3_maptest` and `outage_3_maptest_swap`. Every set starts the two
+cooks in the two largest rooms of its kitchen A.
+
+Three pools are registered: `palette_pool` (A and the training changes),
+`palette_pool_unseen` (A and the test changes) and `palette_pool_all` (all).
+`ENV_KWARGS.pool_maps=<set>` narrows a pool to one set; with
+`pool_original_first_only=true` an episode plays A for the first 75 steps and a
+change every 75 steps after (ABBBBB, no immediate repeat).
+
+Alert length and countdown are environment options:
+`transition_warning_steps` (steps of alert before each change),
+`transition_warning_range=[low, high]` (each change's alert drawn from the range)
+and `transition_countdown_scale` (the countdown channel reads steps left divided
+by it). The no-alert arm keeps the channels and sets `transition_observer=none`.
+
+Evaluation uses fixed kitchen orders, the same in every evaluation process:
+`pool_episode_plan=train` (A, the training changes in each of their orders, the
+first again), `train_test` (training changes 2nd, 4th and 6th, the two test
+changes 3rd and 5th) and `test` (A F G F G F / A G F G F G), 24 episodes each
+(`layout_pools.palette_plan`; under a drawn alert range the alerts come from the
+same seed). Episode `k` of a plan is played with `env.reset(key, episode=k)`;
+`eval_wandb_crossplay_overcooked_v3.py` and the cross-play matrix forward the
+plan and record `phase_indices` per step, so points can be split by kitchen.
+
+Training run names include the pool's map set
+(`ippo_rnn_<layout>_<set>_seed<k>`), so no two runs of a W&B project share a
+name. The FCP population and best responses train on the same pools
+(`baselines/BR/fcp_overcooked_v3.py`, `FCP.selection=half_reward`). The
+planner baselines in `baselines/Planner/v2/` play the same plans; their options
+(`unlock`, `lane`, `same_room`, `gate`, look-ahead `select`, and the stockpile
+options, all off by default) are documented in the module docstrings.
+
 ## Quick start
 
 Python 3.11 or later is required. Create and activate a virtual environment,
@@ -356,7 +399,7 @@ a GIF:
 
 ```bash
 JAX_PLATFORMS=cpu MPLCONFIGDIR=/tmp \
-python baselines/IPPO/eval_ippo_overcooked_v3.py \
+python baselines/Eval/eval_ippo_overcooked_v3.py \
   --layout split_0 \
   --architecture cnn \
   --agent-seeds 0 0 \
@@ -369,7 +412,7 @@ For cross-play, select policies trained with different seeds:
 
 ```bash
 JAX_PLATFORMS=cpu MPLCONFIGDIR=/tmp \
-python baselines/IPPO/eval_ippo_overcooked_v3.py \
+python baselines/Eval/eval_ippo_overcooked_v3.py \
   --layout split_0 \
   --architecture cnn \
   --agent-seeds 0 1 \
@@ -383,7 +426,7 @@ requested layout and seed under `saves/`. To evaluate a specific file, provide
 its path explicitly with `--checkpoint`:
 
 ```bash
-python baselines/IPPO/eval_ippo_overcooked_v3.py \
+python baselines/Eval/eval_ippo_overcooked_v3.py \
   --layout split_0 \
   --checkpoint saves/split_0_cnn_baseline_seed0/ippo_cnn_overcooked_v3_split_0_seed0_vmap0.safetensors \
   --episodes 1 \
@@ -398,7 +441,7 @@ features produce the default 31-channel observation. Disable both transition
 features when evaluating a checkpoint trained with the 29-channel encoding:
 
 ```bash
-python baselines/IPPO/eval_ippo_overcooked_v3.py \
+python baselines/Eval/eval_ippo_overcooked_v3.py \
   --layout split_0 \
   --checkpoint PATH_TO_OLD_CHECKPOINT.safetensors \
   --legacy-observation
@@ -447,7 +490,14 @@ python -m ruff check .
 | --- | --- |
 | `jaxmarl/environments/overcooked_v3/` | Overcooked V3 environment implementation |
 | `jaxmarl/environments/overcooked_v2/` | Preserved Overcooked V2 implementation |
+| `jaxmarl/environments/overcooked_v3/palette_layout_data.py` | Palette map sets as text (kitchen A, training and test changes) |
+| `jaxmarl/environments/overcooked_v3/layout_pools.py` | Family, LOTO and palette pools; evaluation plans |
 | `baselines/IPPO/ippo_overcooked_v3.py` | CNN/RNN IPPO training entrypoint |
+| `baselines/BR/fcp_overcooked_v3.py` | Best responses against partners: FCP, MEP stage 2, E3T, UPD |
+| `baselines/Population/pp_overcooked_v3.py` | Population training: MEP stage 1, PBT |
+| `baselines/common/e3t_partner_prediction.py` | E3T partner-prediction module, shared by training and evaluation |
+| `baselines/Eval/` | Cross-play evaluation (sampled actions; `--greedy` for the most likely action) |
+| `baselines/Planner/v2/` | Planner baselines (oracle, greedy) on the same kitchens and plans |
 | `conf/` | Hydra defaults and scenario configurations |
 | `experiment/` | Copy-and-run commands and W&B sweep YAML configurations |
 | `scripts/overcooked_v3/` | Rollout, batch-training, and batch-evaluation scripts |
@@ -455,6 +505,7 @@ python -m ruff check .
 
 Additional documentation:
 
+- [Palette experiments: how each baseline is implemented, training and evaluation commands (Korean)](EXPERIMENTS.md)
 - [Executable W&B sweep commands](experiment/role_scenarios.md)
 - [Overcooked V3 documentation](docs/overcooked_v3/index.md)
 - [Training and W&B configuration](docs/overcooked_v3/training.md)

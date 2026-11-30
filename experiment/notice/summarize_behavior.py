@@ -24,7 +24,14 @@ from pathlib import Path
 
 import numpy as np
 
-from common import BENCHMARK_LAYOUTS, ROOT, sign_flip_p  # noqa: E402
+from common import (  # noqa: E402
+    BENCHMARK_LAYOUTS,
+    jensen_shannon,
+    OPTIMAL_RETURN,
+    ROOT,
+    seed_bootstrap_ci,
+    sign_flip_p,
+)
 
 ARMS = ("control", "notice", "reference")
 
@@ -55,27 +62,65 @@ def macro_drop(rows, name):
     return finite_mean([np.mean(v) for v in by_direction.values()])
 
 
-def layout_summary(rows, episodes):
+def informed_jsd(row, name):
+    """The informed agent's own divergence in a window: its interaction-type
+    distribution against its reference run, as jsd_<name> is the partner's.
+    None where either window has no interaction, as for the partner."""
+    counts, reference = row[f"informed_counts_{name}"], row["informed_counts_reference"]
+    if not sum(counts) or not sum(reference):
+        return None
+    return jensen_shannon(counts, reference)
+
+
+def layout_summary(rows, episodes, layout=None):
     out = {}
+    best = OPTIMAL_RETURN.get(layout)
     for name in ("control", "notice"):
         out[f"jsd_{name}"] = finite_mean(r[f"jsd_{name}"] for r in rows)
         out[f"jsd_{name}_n"] = int(sum(r[f"jsd_{name}"] is not None for r in rows))
+        out[f"informed_jsd_{name}"] = finite_mean(informed_jsd(r, name) for r in rows)
+        out[f"informed_jsd_{name}_n"] = int(sum(informed_jsd(r, name) is not None for r in rows))
     for name in ARMS:
         out[f"drop_{name}"] = macro_drop(rows, name)
         out[f"drop_{name}_n"] = int(sum(r[f"drop_{name}"] is not None for r in rows))
         out[f"recovery_{name}"] = finite_mean(r[f"recovery_{name}"] for r in rows)
         out[f"return_{name}"] = finite_mean(e[f"return_{name}"] for e in episodes)
+        if best:
+            out[f"return_{name}_normalised"] = 100.0 * out[f"return_{name}"] / best
     out["episodes"] = len(episodes)
     out["windows"] = len(rows)
     out["eligible_pairs"] = int(sum(r["eligible_control"] and r["eligible_notice"] for r in rows))
     # Seed-level paired tests, the informed policy's training seed as the unit.
+    # The same seed means carry the uncertainty the figure draws: a 95%
+    # percentile interval of the mean, resampling the six informed seeds.
     seeds = sorted({r["informed_seed"] for r in rows})
+    by_seed = defaultdict(list)
+    for seed in seeds:
+        mine = [r for r in rows if r["informed_seed"] == seed]
+        eps = [e for e in episodes if e["informed_seed"] == seed]
+        for name in ("control", "notice"):
+            by_seed[f"jsd_{name}"].append(finite_mean(r[f"jsd_{name}"] for r in mine))
+            by_seed[f"informed_jsd_{name}"].append(finite_mean(informed_jsd(r, name) for r in mine))
+            by_seed[f"drop_{name}"].append(macro_drop(mine, name))
+            by_seed[f"return_{name}"].append(finite_mean(e[f"return_{name}"] for e in eps))
+    for key, values in by_seed.items():
+        values = [float(v) for v in values if np.isfinite(v)]
+        out[f"{key}_by_seed"] = values
+        if len(values) > 1:
+            lo, hi = seed_bootstrap_ci(np.asarray(values))
+            out[f"{key}_ci95"] = [float(lo), float(hi)]
+        else:
+            out[f"{key}_ci95"] = [float("nan"), float("nan")]
     per_seed = defaultdict(list)
     for seed in seeds:
         mine = [r for r in rows if r["informed_seed"] == seed]
         eps = [e for e in episodes if e["informed_seed"] == seed]
         per_seed["jsd"].append(
             finite_mean(r["jsd_notice"] for r in mine) - finite_mean(r["jsd_control"] for r in mine)
+        )
+        per_seed["informed_jsd"].append(
+            finite_mean(informed_jsd(r, "notice") for r in mine)
+            - finite_mean(informed_jsd(r, "control") for r in mine)
         )
         per_seed["drop"].append(macro_drop(mine, "notice") - macro_drop(mine, "control"))
         per_seed["return"].append(
@@ -148,7 +193,7 @@ def main(argv=None):
             print(f"  {layout}: no data")
             continue
         rows_by_layout[layout] = rows
-        layouts[layout] = layout_summary(rows, episodes)
+        layouts[layout] = layout_summary(rows, episodes, layout)
 
     summary = dict(arm=args.arm, layouts=layouts)
     # A kitchen where the arm never delivers has no Drop and says nothing
@@ -181,7 +226,40 @@ def main(argv=None):
         across["p_perm_drop"] = float(exact_permutation_p(d_jsd, d_drop))
         across["r_delta_jsd_vs_return_gain"] = float(np.corrcoef(d_jsd, d_ret)[0, 1])
         across["p_perm_return"] = float(exact_permutation_p(d_jsd, d_ret))
+        # The two agents' shifts against each other: does the partner's
+        # behaviour move with the informed agent's?
+        d_informed = [layouts[l]["informed_jsd_notice"] - layouts[l]["informed_jsd_control"] for l in names]
+        across["n_layouts_informed_jsd_up"] = int(sum(d > 0 for d in d_informed))
+        across["r_delta_informed_jsd_vs_delta_jsd"] = float(np.corrcoef(d_informed, d_jsd)[0, 1])
+        across["p_perm_informed"] = float(exact_permutation_p(d_informed, d_jsd))
         summary["across_layouts"] = across
+
+    # Does the direction hold in every kitchen, whatever its own scale? The
+    # size of a shift is a property of the kitchen, so each kitchen's seed
+    # deltas are standardised before they are averaged, and the null flips
+    # the sign of a seed's delta inside its own kitchen.
+    if len(layouts) > 1:
+        rng = np.random.default_rng(0)
+        tendency = {}
+        for key, sign in (("delta_jsd_by_seed", 1.0), ("delta_drop_by_seed", -1.0),
+                          ("delta_return_by_seed", 1.0)):
+            per_kitchen = [np.asarray(layouts[l][key], dtype=float) * sign for l in layouts]
+            per_kitchen = [v for v in per_kitchen if v.size > 1 and np.std(v, ddof=1) > 0]
+            effect = lambda v: float(v.mean() / (v.std(ddof=1) + 1e-12))  # noqa: E731
+            observed = float(np.mean([effect(v) for v in per_kitchen]))
+            draws = 20000
+            hits = sum(
+                float(np.mean([effect(v * rng.choice((-1.0, 1.0), size=v.size)) for v in per_kitchen]))
+                >= observed
+                for _ in range(draws)
+            )
+            tendency[key.replace("delta_", "").replace("_by_seed", "")] = dict(
+                standardised_effect=observed,
+                p=(hits + 1) / (draws + 1),
+                kitchens_with_the_sign=int(sum(v.mean() > 0 for v in per_kitchen)),
+                kitchens=len(per_kitchen),
+            )
+        summary["tendency"] = tendency
 
     scores = cluster_scores(rows_by_layout)
     csv_path = in_dir / f"partial_r_cluster_scores_{args.arm}.csv"
@@ -229,6 +307,12 @@ def main(argv=None):
             f"JSD up in {a['n_layouts_jsd_up']}, Drop down in {a['n_layouts_drop_down']}, "
             f"return up in {a['n_layouts_return_up']} of {len(names)} layouts with defined Drop "
             f"({', '.join(names)})"
+        )
+    for axis, item in summary.get("tendency", {}).items():
+        print(
+            f"direction of {axis:<7} {item['kitchens_with_the_sign']}/{item['kitchens']} kitchens, "
+            f"standardised effect {item['standardised_effect']:+.3f}, "
+            f"stratified sign-flip p = {item['p']:.5f}"
         )
     print(
         f"partial r over {summary['partial_r']['clusters']} clusters / "

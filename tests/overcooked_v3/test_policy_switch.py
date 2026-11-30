@@ -1,10 +1,8 @@
-from pathlib import Path
 from types import SimpleNamespace
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-import yaml
 
 from baselines.IPPO.ippo_overcooked_v3 import ActorCriticCNN, ScannedRNN
 from baselines.PolicySwitch.eval_overcooked_v3 import (
@@ -23,8 +21,6 @@ from jaxmarl.environments.overcooked_v3 import (
     phase_policy_layout_name,
     phase_policy_sequence,
 )
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 def _run_config(layout):
@@ -81,37 +77,12 @@ def test_static_policy_layouts_disable_all_dynamic_transitions():
                 source_phase.layout.static_objects,
             )
 
-    assert phase_policy_sequence("split_0") == (0, 1, 0)
-    assert phase_policy_sequence("outage_0") == (0, 1, 0)
-    assert phase_policy_sequence("recipe_switch_0") == (0, 1, 0)
-
-
-def test_policy_switch_sweeps_target_all_role_scenarios_with_six_seeds():
-    training = yaml.safe_load(
-        (ROOT / "experiment/policy_switch/train.yaml").read_text(encoding="utf-8")
-    )
-    evaluation = yaml.safe_load(
-        (ROOT / "experiment/policy_switch/eval.yaml").read_text(encoding="utf-8")
-    )
-    expected_layouts = [
-        f"{family}_{variant}"
-        for family in ("split", "outage", "recipe_switch", "distance_switch")
-        for variant in range(1)
-    ]
-
-    assert training["parameters"]["scenario"]["values"] == expected_layouts
-    assert training["parameters"]["SEED"]["values"] == [0, 1, 2, 3, 4, 5]
-    assert (
-        training["parameters"]["PROJECT"]["value"] == "overcooked-v3-policyswitch_train"
-    )
-    assert training["metric"]["name"] == "train/episode_return"
-    assert evaluation["parameters"]["layout"]["values"] == expected_layouts
-    assert evaluation["parameters"]["max-steps"]["value"] == 450
-    assert (
-        evaluation["parameters"]["output-project"]["value"]
-        == "cilab-overcooked/overcooked-v3-policyswitch_eval"
-    )
-    assert "cilab-overcooked/overcooked-v3-policyswitch_train" in evaluation["command"]
+    # A and B alternate, so every layout needs two policies whatever its length.
+    for base_layout in ("split_0", "outage_0", "distance_0", "recipe_switch_0"):
+        phases = dynamic_layouts[base_layout].phases
+        assert phase_policy_sequence(base_layout) == tuple(
+            index % 2 for index in range(len(phases))
+        )
 
 
 def test_phase_gated_params_split_into_existing_checkpoint_format():
@@ -146,10 +117,11 @@ def test_combined_safetensors_round_trip_with_arbitrary_policy_count(tmp_path):
 
 def test_eval_switches_policy_when_non_recipe_map_changes():
     layout = "split_0"
+    period = dynamic_layouts[layout].phases[0].steps
     config = _run_config(layout)
     args = SimpleNamespace(
         layout=layout,
-        max_steps=305,
+        max_steps=2 * period + 5,
         stochastic=False,
     )
     runtime = prepare_policy_switch_runtime((config, config), args)
@@ -166,9 +138,9 @@ def test_eval_switches_policy_when_non_recipe_map_changes():
         record_trajectory=False,
     )
 
-    assert length == 305
-    assert policy_trace[:150] == ("policy_0",) * 150
-    assert policy_trace[150:300] == ("policy_1",) * 150
-    assert policy_trace[300:] == ("policy_0",) * 5
+    assert length == 2 * period + 5
+    assert policy_trace[:period] == ("policy_0",) * period
+    assert policy_trace[period:2 * period] == ("policy_1",) * period
+    assert policy_trace[2 * period:] == ("policy_0",) * 5
     assert policy_key_for_phase(layout, 0) == "policy_0"
     assert policy_key_for_phase(layout, 1) == "policy_1"

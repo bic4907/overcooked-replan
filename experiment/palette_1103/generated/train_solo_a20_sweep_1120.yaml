@@ -1,0 +1,41 @@
+# 11-20 (user 11-17, WORK_QUEUE 5): one-cook PPO on the solo sets (solo_split / solo_outage / solo_distance), alert 20, seeds 0-9
+program: outputs/monitor_scripts/sweep_job.sh
+name: solo-alert-20
+method: grid
+parameters:
+  job:
+    values:
+      - "solo_a20:solo_split:0"
+      - "solo_a20:solo_outage:0"
+      - "solo_a20:solo_distance:0"
+      - "solo_a20:solo_split:1"
+      - "solo_a20:solo_outage:1"
+      - "solo_a20:solo_distance:1"
+      - "solo_a20:solo_split:2"
+      - "solo_a20:solo_outage:2"
+      - "solo_a20:solo_distance:2"
+      - "solo_a20:solo_split:3"
+      - "solo_a20:solo_outage:3"
+      - "solo_a20:solo_distance:3"
+      - "solo_a20:solo_split:4"
+      - "solo_a20:solo_outage:4"
+      - "solo_a20:solo_distance:4"
+      - "solo_a20:solo_split:5"
+      - "solo_a20:solo_outage:5"
+      - "solo_a20:solo_distance:5"
+      - "solo_a20:solo_split:6"
+      - "solo_a20:solo_outage:6"
+      - "solo_a20:solo_distance:6"
+      - "solo_a20:solo_split:7"
+      - "solo_a20:solo_outage:7"
+      - "solo_a20:solo_distance:7"
+      - "solo_a20:solo_split:8"
+      - "solo_a20:solo_outage:8"
+      - "solo_a20:solo_distance:8"
+      - "solo_a20:solo_split:9"
+      - "solo_a20:solo_outage:9"
+      - "solo_a20:solo_distance:9"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

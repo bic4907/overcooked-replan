@@ -1,0 +1,47 @@
+# The silent arm: the same kitchens, episodes and phase clock, with the
+# transition signal unreadable. The countdown and change-mask channels stay in
+# the observation and the observer gate (TRANSITION_OBSERVER=none) holds them at
+# zero, so this arm and the signalled one hand the policy the same channels and
+# differ only in what two of them carry.
+#
+# Step 2. Run only after 01 has finished on the same filesystem.
+program: baselines/BR/fcp_overcooked_v3.py
+name: cdoff-0920-fcp-best-response
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - outage_0
+      - outage_1
+      - distance_0
+      - distance_1
+  TRANSITION_OBSERVER:
+    value: none
+  ALGORITHM:
+    value: FCP-cdoff
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-fcp-cdoff-0920_train
+  POPULATION_ROOT:
+    value: saves/cdoff_0920/population
+  SAVES_DIR:
+    value: saves/cdoff_0920/fcp
+  WANDB_TAGS:
+    value: "[0920, cdoff, blackout, distance]"
+  recording:
+    value: disabled
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - --config-name
+  - fcp_transition_window_overcooked_v3
+  - ${args_no_hyphens}

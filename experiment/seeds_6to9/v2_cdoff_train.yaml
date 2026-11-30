@@ -1,0 +1,61 @@
+# Seeds 6-9 for the V2 shift-diagnostic kitchens, cdoff arm, recurrent.
+# Same project, config and overrides as the 0-5 sweeps in
+# experiment/shift_diagnostic/per_cell_v2; the fifteen cells share one grid.
+# Needs the shift-diagnostic code (dynamic_overcooked layout_mode=cyclic,
+# shift_diagnostic_data, conf/scenario/shift_diagnostic.yaml) on the host.
+# 15 kitchens x 4 seeds = 60 runs.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: v2-cdoff-seeds6to9
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: shift_diagnostic
+  ENV_KWARGS.layout:
+    values:
+      - rs_v2_demo_cook_simple_block
+      - rs_v2_demo_cook_simple_remove
+      - rs_v2_demo_cook_simple_swap
+      - rs_v2_demo_cook_wide_block
+      - rs_v2_demo_cook_wide_remove
+      - rs_v2_demo_cook_wide_swap
+      - rs_v2_grounded_coord_ring_block
+      - rs_v2_grounded_coord_ring_remove
+      - rs_v2_grounded_coord_ring_swap
+      - rs_v2_test_time_simple_block
+      - rs_v2_test_time_simple_remove
+      - rs_v2_test_time_simple_swap
+      - rs_v2_test_time_wide_block
+      - rs_v2_test_time_wide_remove
+      - rs_v2_test_time_wide_swap
+  SEED:
+    values: [6, 7, 8, 9]
+  ENV_KWARGS.layout_mode:
+    value: cyclic
+  TRANSITION_OBSERVER:
+    value: none
+  ALGORITHM:
+    value: IPPO-RNN-cdoff
+  NUM_SEEDS:
+    value: 1
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v2map-ippo-cdoff-rnn-0918_train
+  SAVES_DIR:
+    value: saves/shift_diagnostic_v2_0918/cdoff
+  WANDB_TAGS:
+    value: "[0918, shift-diagnostic, v2-kitchens, IPPO-RNN, cdoff, seeds-6to9]"
+  recording:
+    value: disabled
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - --config-name
+  - ippo_rnn_transition_window_overcooked_v3
+  - ${args_no_hyphens}

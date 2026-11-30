@@ -101,9 +101,9 @@ class DynamicLayout:
         first = phases[0]
         first_shape = first.layout.static_objects.shape
         num_agents = len(first.agent_positions)
-        if num_agents != 2:
+        if num_agents not in (1, 2):  # 11-20: one cook for the solo sets
             raise ValueError(
-                f"Phase 0 must contain exactly two agents; found {num_agents}"
+                f"Phase 0 must contain one or two agents; found {num_agents}"
             )
 
         for phase_index, phase in enumerate(phases):
@@ -194,6 +194,51 @@ class DynamicLayout:
     @property
     def cycle_steps(self) -> int:
         return sum(phase.steps for phase in self.phases)
+
+
+@dataclass(frozen=True)
+class DynamicLayoutPool(DynamicLayout):
+    """Several kitchens of one change family in one layout (10-22).
+
+    Every map brings its phase A and one or more changed kitchens of the
+    family (its transforms); ``phases`` holds them flattened, map by map, A
+    first and its transforms after it, all padded to one grid so one network
+    plays every map. The environment draws a map at reset and, at every
+    change out of A, one of that map's transforms (``layout_pools``). The
+    phases' ``steps`` are not used: a pool runs only under a drawn or
+    periodic schedule.
+    """
+
+    map_names: Tuple[str, ...] = ()
+    map_transform_names: Tuple[Tuple[str, ...], ...] = ()
+    family: str = ""
+
+    def __post_init__(self):
+        super().__post_init__()
+        object.__setattr__(self, "map_names", tuple(self.map_names))
+        object.__setattr__(
+            self,
+            "map_transform_names",
+            tuple(tuple(names) for names in self.map_transform_names),
+        )
+        if not self.map_names or len(self.map_names) != len(self.map_transform_names):
+            raise ValueError("A layout pool needs one transform list per map")
+        if any(not names for names in self.map_transform_names):
+            raise ValueError("Every map of a layout pool needs at least one transform")
+        expected = sum(1 + len(names) for names in self.map_transform_names)
+        if len(self.phases) != expected:
+            raise ValueError(
+                f"A layout pool of these maps has {expected} phases, got {len(self.phases)}"
+            )
+
+    @property
+    def map_starts(self) -> Tuple[int, ...]:
+        """Index in ``phases`` of every map's phase A."""
+        starts, index = [], 0
+        for names in self.map_transform_names:
+            starts.append(index)
+            index += 1 + len(names)
+        return tuple(starts)
 
 
 ROLE_SCENARIO_LAYOUTS = {
@@ -346,6 +391,7 @@ __all__ = [
     "HARD_EVAL_PHASE_ORDER",
     "DynamicLayout",
     "DynamicLayoutPhase",
+    "DynamicLayoutPool",
     "POLICY_SWITCH_BASE_LAYOUTS",
     "ROLE_SCENARIO_LAYOUTS",
     "ROLE_SCENARIO_LAYOUT_NAMES",
@@ -361,3 +407,17 @@ __all__ = [
 from jaxmarl.environments.overcooked_v3 import random_shift_layouts  # noqa: E402
 
 random_shift_layouts.register_diagnostic_layouts()
+
+# The family pools of 10-22 (layout_pools), appended after every other name.
+from jaxmarl.environments.overcooked_v3 import layout_pools  # noqa: E402
+
+layout_pools.register_layout_pools()
+
+# The leave-one-transform-out pools of 10-23 (layout_pools), after those.
+layout_pools.register_loto_pools()
+
+# The palette sets of 10-27 (layout_pools, palette_layout_data), after those.
+layout_pools.register_palette_pools()
+
+# The one-cook sets of 11-17 (layout_pools, solo_layout_data), after those.
+layout_pools.register_solo_pools()

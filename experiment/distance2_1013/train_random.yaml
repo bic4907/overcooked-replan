@@ -1,0 +1,38 @@
+# Inversion-2 (distance_2), a first look: one recurrent IPPO run with the alert
+# on, under randomly timed changes (layout_mode random_schedule): 5 in 600 steps, none in the first 50, at least 30 apart, the last at least 30 before the end.
+# 1 run.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: distance2-random-cdon-rnn-1013
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: distance_2
+  SEED:
+    values: [0]
+  ARCHITECTURE:
+    value: rnn
+  ENV_KWARGS.layout_mode:
+    value: random_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-distance2-random-ippo-cdon-rnn-1013_train
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.schedule_honeymoon_steps=50
+  - ++ENV_KWARGS.schedule_min_gap=30
+  - ++ENV_KWARGS.schedule_tail_steps=30
+  - ${args_no_hyphens}

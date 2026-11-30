@@ -1,0 +1,38 @@
+# Section 6.3 on the republished distance_0 alone (11x7
+# `dual-handoff-recipe-priority`, main 8b73f2f). The other five kitchens did
+# not change, so their 09-23 runs in this project stand; only this kitchen's
+# policies were retrained and only its runs need replacing. Logged into the
+# existing 0923 project so one experiment stays in one place -- the
+# superseded distance_0 runs of 09-23 are removed by hand once these land,
+# and until then the two generations are told apart by creation date.
+# 1 kitchen x 2 baselines = 2 runs, about 4 minutes each.
+entity: cilab-overcooked
+project: overcooked-v3-notice-behavior-10seed-0923
+program: experiment/notice/behavior_as_notice.py
+name: notice-behavior-distance_0-0927
+method: grid
+metric:
+  goal: minimize
+  name: drop_notice
+
+parameters:
+  layout:
+    values: [distance_0]
+  arm:
+    values: [rnn, fcp]
+  seeds:
+    value: 10
+  min-seeds:
+    value: 6
+  episodes:
+    value: 4
+  entity:
+    value: cilab-overcooked
+  project:
+    value: overcooked-v3-notice-behavior-10seed-0923
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - ${args_no_equals}

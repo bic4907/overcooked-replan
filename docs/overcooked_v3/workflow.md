@@ -29,7 +29,7 @@
 | `conf/ippo_overcooked_v3.yaml` | IPPO 기본 하이퍼파라미터 |
 | `baselines/IPPO/ippo_overcooked_v3.py` | CNN/RNN 통합 학습 코드 |
 | `scripts/overcooked_v3/train_all_overcooked_v3_cnn.sh` | 4개 Easy role scenario CNN 일괄 학습 |
-| `baselines/IPPO/eval_ippo_overcooked_v3.py` | CNN/RNN 통합 평가 코드 |
+| `baselines/Eval/eval_ippo_overcooked_v3.py` | CNN/RNN 통합 평가 코드 |
 | `scripts/overcooked_v3/eval_all_overcooked_v3_cnn.sh` | same/cross-seed 일괄 평가 |
 | `jaxmarl/viz/overcooked_v3_visualizer.py` | GUI 및 GIF 렌더링 |
 | `run_docker.sh` | Docker 실행 및 NAS/GPU 마운트 |
@@ -371,7 +371,7 @@ Same-seed 평가:
 
 ```bash
 JAX_PLATFORMS=cpu MPLCONFIGDIR=/tmp \
-python baselines/IPPO/eval_ippo_overcooked_v3.py \
+python baselines/Eval/eval_ippo_overcooked_v3.py \
   --architecture cnn \
   --layout split_0 \
   --agent-seeds 0 0 \
@@ -384,7 +384,7 @@ Cross-seed 평가:
 
 ```bash
 JAX_PLATFORMS=cpu MPLCONFIGDIR=/tmp \
-python baselines/IPPO/eval_ippo_overcooked_v3.py \
+python baselines/Eval/eval_ippo_overcooked_v3.py \
   --architecture cnn \
   --layout split_0 \
   --agent-seeds 0 1 \
@@ -399,7 +399,7 @@ python baselines/IPPO/eval_ippo_overcooked_v3.py \
 
 ```bash
 JAX_PLATFORMS=cpu MPLCONFIGDIR=/tmp \
-python baselines/IPPO/eval_ippo_overcooked_v3.py \
+python baselines/Eval/eval_ippo_overcooked_v3.py \
   --architecture cnn \
   --layout split_0 \
   --checkpoint saves/split_0_cnn_seed0/ippo_cnn_overcooked_v3_split_0_seed0_vmap0_update000100.safetensors \
@@ -425,7 +425,7 @@ python -u baselines/IPPO/ippo_overcooked_v3.py \
 run으로 기록된다.
 
 ```bash
-python -u baselines/IPPO/eval_wandb_crossplay_overcooked_v3.py \
+python -u baselines/Eval/eval_wandb_crossplay_overcooked_v3.py \
   --entity cilab-overcooked \
   --source-project overcooked-v3-ippo_train \
   --project overcooked-v3-ippo_eval \
@@ -482,7 +482,7 @@ ordered matrix를 만들 수 있다. 알고리즘은 run config의 `ALGORITHM`�
 ```bash
 JAX_PLATFORMS=cuda \
 XLA_PYTHON_CLIENT_PREALLOCATE=false \
-python -u baselines/IPPO/eval_crossplay_overcooked_v3.py \
+python -u baselines/Eval/eval_crossplay_overcooked_v3.py \
   cilab-overcooked/overcooked-v3-ippo_train \
   --algorithms IPPO \
   --layout split_0 \
@@ -528,7 +528,7 @@ W&B 내부 cache를 제외한 실행 및 결과 파일은 `crossplay-evaluation`
 
 ```bash
 MPLCONFIGDIR=/tmp \
-python baselines/IPPO/plot_eval_statistics.py \
+python baselines/Eval/plot_eval_statistics.py \
   --input-dir evaluation/overcooked_v3/cnn \
   --output-dir evaluation/overcooked_v3/cnn/statistics
 ```

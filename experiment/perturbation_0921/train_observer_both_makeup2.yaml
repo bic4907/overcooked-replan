@@ -1,0 +1,33 @@
+# Make-up for the four distance cells of sweep 4qeldf6f that hit a GPU out of
+# memory on host 12ddeff36014 at 10:22Z and were consumed in three minutes.
+# Same project, same overrides, four runs.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: ippo-rnn-perturbation-observer-both-0921
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - distance_far_1
+      - distance_far_2
+      - distance_far_3
+      - distance_far_4
+  SEED:
+    values: [3]
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-ippo-rnn-perbutate-observer-both-0921_train
+  ARCHITECTURE:
+    value: rnn
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ${args_no_hyphens}

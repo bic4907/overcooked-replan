@@ -1,0 +1,41 @@
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: fcp-blackout-seedwise-xp
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+# Step 3. Run only after 02 has finished.
+parameters:
+  algorithms:
+    value: FCP
+  layout:
+    values:
+      - outage_0
+      - outage_1
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  workers-per-gpu:
+    value: 8
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-fcp-blackout_eval
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-fcp-blackout_train
+  - --seeds
+  - "0"
+  - "1"
+  - "2"
+  - "3"
+  - "4"
+  - "5"
+  - ${args_no_equals}

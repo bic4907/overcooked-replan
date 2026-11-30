@@ -1,0 +1,59 @@
+# 11-02 (user: FCP must reproduce the paper first; no other snapshot settings). FCP as Strouse et al. 2021,
+# sec. 2.4: N=32 self-play partners differing only by seed; each kept at initialization (update 0), at the end,
+# and at the checkpoint closest to half its final return (checkpoints every 1% of training, as their 1e7 of 1e9).
+# BR: frozen partners sampled uniformly per episode (fcp_overcooked_v3.py), FCP.selection=half_reward.
+# Same palette alternating schedule, alert and length as palette_1027. Not committed.
+# BR seeds [2] on the GPU that trained population seeds [2], after all 32 population seeds are on its host.
+program: baselines/BR/fcp_overcooked_v3.py
+name: palette-sets-fcp-paper-train-w06g0
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: palette_pool
+  SEED:
+    values: [2]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 180000000
+  REW_SHAPING_HORIZON:
+    value: 90000000
+  ENV_KWARGS.layout_mode:
+    value: periodic_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  recording:
+    value: disabled
+  ENTITY:
+    value: cilab-overcooked
+  WANDB_GROUP:
+    value: palette_pool
+  LAYOUT_REVISION:
+    value: palette-sets-1027
+  ALGORITHM:
+    value: FCP
+  ENT_COEF:
+    value: 0.01
+  FCP.population_dir:
+    value: saves/fcp_paper_1102/population
+  FCP.selection:
+    value: half_reward
+  SAVES_DIR:
+    value: saves/fcp_paper_1102/fcp
+  PROJECT:
+    value: overcooked-v3-palette-sets-fcp-paper-alert-every20-rnn-1102_train
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - ++TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.schedule_period=75
+  - ++ENV_KWARGS.transition_alert_scope=every
+  - ++ENV_KWARGS.transition_warning_steps=20
+  - ${args_no_hyphens}

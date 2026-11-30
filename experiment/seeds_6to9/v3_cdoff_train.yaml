@@ -1,0 +1,35 @@
+# Seeds 6-9 for the observer=none arm on the six benchmark kitchens of main,
+# same project and overrides as sweep wcz6p9iu. Needs main's kitchens on the
+# host (not the shift-diagnostic checkout). 6 kitchens x 4 seeds = 24 runs.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: ippo-rnn-observer-none-0921-seeds6to9
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - split_0
+      - split_1
+      - outage_0
+      - outage_1
+      - distance_0
+      - distance_1
+  SEED:
+    values: [6, 7, 8, 9]
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-ippo-rnn-observer-none-0921_train
+  ARCHITECTURE:
+    value: rnn
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=none
+  - ++ENV_KWARGS.transition_observer=none
+  - ${args_no_hyphens}

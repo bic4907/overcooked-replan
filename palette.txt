@@ -1,0 +1,60 @@
+WWWWWWW
+W     W
+W WWW W
+W     W
+W WXW W
+W     W
+WWBPOWW
+
+to
+
+WWWWWWW
+W     O
+W WWWWW
+W     W
+WWWXW W
+W     W
+WWBPWWW
+
+
+WWWWWWW
+W     B
+W WWWWW
+W     W
+WWWXW W
+W     W
+WWWPOWW
+
+WWWWWWW
+B     W
+WWWWW W
+W     W
+W WXWWW
+W     W
+WWWPOWW
+
+WWWWWWW
+X     W
+WWWWW W
+W     W
+W WWWWW
+W     W
+WWBPOWW
+
+\\\\\\\
+
+WWWWWWW
+O     W
+WWWWW W
+W     W
+W WXWWW
+W     W
+WWBPWWW
+
+WWWWWWW
+W     X
+W WWWWW
+W     W
+WWWWW W
+W     W
+WWBPOWW

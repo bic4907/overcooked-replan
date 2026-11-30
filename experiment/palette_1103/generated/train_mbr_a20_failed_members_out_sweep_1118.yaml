@@ -1,0 +1,42 @@
+# 11-18 13:1x: MEP best responses, seeds 0-9, of the sets where MEP members ended at return <= 10 (outage_2, outage_3, split_2);
+# those members' checkpoints moved out of mep_selected (to mep_excluded_1118) -- the ZSC-Eval threshold; default after no reply
+program: outputs/monitor_scripts/sweep_job.sh
+name: mep-br-failed-members-out
+method: grid
+parameters:
+  job:
+    values:
+      - "mbr_a20:outage_3_family:0"
+      - "mbr_a20:outage_3_family:1"
+      - "mbr_a20:outage_3_family:2"
+      - "mbr_a20:outage_3_family:3"
+      - "mbr_a20:outage_3_family:4"
+      - "mbr_a20:outage_3_family:5"
+      - "mbr_a20:outage_3_family:6"
+      - "mbr_a20:outage_3_family:7"
+      - "mbr_a20:outage_3_family:8"
+      - "mbr_a20:outage_3_family:9"
+      - "mbr_a20:outage_2_family:0"
+      - "mbr_a20:outage_2_family:1"
+      - "mbr_a20:outage_2_family:2"
+      - "mbr_a20:outage_2_family:3"
+      - "mbr_a20:outage_2_family:4"
+      - "mbr_a20:outage_2_family:5"
+      - "mbr_a20:outage_2_family:6"
+      - "mbr_a20:outage_2_family:7"
+      - "mbr_a20:outage_2_family:8"
+      - "mbr_a20:outage_2_family:9"
+      - "mbr_a20:split_2_family:0"
+      - "mbr_a20:split_2_family:1"
+      - "mbr_a20:split_2_family:2"
+      - "mbr_a20:split_2_family:3"
+      - "mbr_a20:split_2_family:4"
+      - "mbr_a20:split_2_family:5"
+      - "mbr_a20:split_2_family:6"
+      - "mbr_a20:split_2_family:7"
+      - "mbr_a20:split_2_family:8"
+      - "mbr_a20:split_2_family:9"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

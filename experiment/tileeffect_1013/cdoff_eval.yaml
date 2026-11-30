@@ -1,0 +1,64 @@
+# Six-seed cross-play of the single-tile edits, alert OFF. Same evaluator
+# and settings as the 0921 and 0930 evaluations. Run after cdoff_train ends.
+# 15 kitchens = 15 runs.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: tileeffect-cdoff-eval-6seed
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    values:
+      - te_v3_split_0_wall_r1c1
+      - te_v3_split_0_wall_r1c2
+      - te_v3_split_0_wall_r2c1
+      - te_v3_split_0_wall_r3c1
+      - te_v3_split_0_wall_r3c2
+      - te_v3_split_0_wall_r4c1
+      - te_v3_split_0_wall_r4c2
+      - te_v3_outage_0_drop_r1c8
+      - te_v3_outage_0_drop_r4c6
+      - te_v3_distance_1_flip_r1c0
+      - te_v3_distance_1_flip_r1c5
+      - te_v3_distance_1_flip_r1c7
+      - te_v3_distance_1_flip_r1c12
+      - te_v3_distance_1_swap_left
+      - te_v3_distance_1_swap_right
+  algorithms:
+    value: IPPO
+  transition-observer:
+    value: none
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-tileeffect-ippo-cdoff-rnn-1013_eval
+  workers-per-gpu:
+    value: 4
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-tileeffect-ippo-cdoff-rnn-1013_train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - ${args_no_equals}

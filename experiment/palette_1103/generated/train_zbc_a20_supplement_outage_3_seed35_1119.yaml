@@ -1,0 +1,12 @@
+# 11-19: ZSC-Eval candidate outage_3_family 35 again (its run jgegg5wy was cut when the w07 tmux server was stopped by mistake; the grid of w86u31ib does not hand it out again)
+program: outputs/monitor_scripts/sweep_job.sh
+name: zsc-eval-candidates-supplement-1119
+method: grid
+parameters:
+  job:
+    values:
+      - "zbc_a20:outage_3_family:35"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

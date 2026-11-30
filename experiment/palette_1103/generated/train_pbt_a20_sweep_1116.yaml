@@ -1,0 +1,47 @@
+# 11-16 (user: the training queue as sweeps): the remaining pbt_a20 queue lines, run by outputs/monitor_scripts/sweep_job.sh
+program: outputs/monitor_scripts/sweep_job.sh
+name: overcooked-v3-palette-1103-alert-20-pbt-train-sweep
+method: grid
+parameters:
+  job:
+    values:
+      - "pbt_a20:split_2_family:0"
+      - "pbt_a20:split_2_family:1"
+      - "pbt_a20:split_2_family:2"
+      - "pbt_a20:split_2_family:3"
+      - "pbt_a20:split_2_family:4"
+      - "pbt_a20:split_2_family:5"
+      - "pbt_a20:split_3_family:0"
+      - "pbt_a20:split_3_family:1"
+      - "pbt_a20:split_3_family:2"
+      - "pbt_a20:split_3_family:3"
+      - "pbt_a20:split_3_family:4"
+      - "pbt_a20:split_3_family:5"
+      - "pbt_a20:outage_2_family:0"
+      - "pbt_a20:outage_2_family:1"
+      - "pbt_a20:outage_2_family:2"
+      - "pbt_a20:outage_2_family:3"
+      - "pbt_a20:outage_2_family:4"
+      - "pbt_a20:outage_2_family:5"
+      - "pbt_a20:distance_2_family:0"
+      - "pbt_a20:distance_2_family:1"
+      - "pbt_a20:distance_2_family:2"
+      - "pbt_a20:distance_2_family:3"
+      - "pbt_a20:distance_2_family:4"
+      - "pbt_a20:distance_2_family:5"
+      - "pbt_a20:distance_3_family:0"
+      - "pbt_a20:distance_3_family:1"
+      - "pbt_a20:distance_3_family:2"
+      - "pbt_a20:distance_3_family:3"
+      - "pbt_a20:distance_3_family:4"
+      - "pbt_a20:distance_3_family:5"
+      - "pbt_a20:outage_3_family:0"
+      - "pbt_a20:outage_3_family:1"
+      - "pbt_a20:outage_3_family:2"
+      - "pbt_a20:outage_3_family:3"
+      - "pbt_a20:outage_3_family:4"
+      - "pbt_a20:outage_3_family:5"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

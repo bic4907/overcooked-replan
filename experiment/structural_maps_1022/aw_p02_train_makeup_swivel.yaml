@@ -1,0 +1,45 @@
+# Makeup (10-25 13:1x): swivel_0 seed(s) [4, 9] crashed/failed and the grid sweep finished without them.
+# New structural kitchens hatch_0 and swivel_0 (10-22, user's pick of five compact candidates). p = 2%.
+# Alert-window RNN: 2 kitchens x seeds 0-9 = 20 runs, into the alert-window train project.
+# Layouts appended to dynamic_layout_data.py, design in outputs/new_maps_1022/DESIGN.md. Not committed.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: bernoulli-hm50each-p02-alert-window-rnn-1015-structmaps-makeup
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - swivel_0
+  SEED:
+    values: [4, 9]
+  ARCHITECTURE:
+    value: rnn
+  ENV_KWARGS.layout_mode:
+    value: bernoulli_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-bernoulli-hm50each-p02-ippo-alert-window-rnn-1015_train
+  WANDB_GROUP:
+    value: bernoulli_schedule
+  LAYOUT_REVISION:
+    value: bernoulli-hm50each-p02-1015
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.transition_alert_scope=window
+  - ++ENV_KWARGS.schedule_honeymoon_steps=50
+  - ++ENV_KWARGS.schedule_change_prob=0.02
+  - ++ENV_KWARGS.schedule_still_after_change=true
+  - ${args_no_hyphens}

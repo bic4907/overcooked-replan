@@ -1,0 +1,49 @@
+# 10-30 18:4x: the 3e7 run gave 0/13.5/0/0/12.1/0 (signal-starved); same, 1e8 steps (shaping 5e7) to see whether more seeds take off.
+# 10-30 (proposal (a) of 10-28; diagnosis 10-30: inversion_2 shares no grid columns with the other sets and no kitchen
+# of it is solo-solvable). inversion_2 alone (pool_maps=palette_inversion_2), training changes as palette_1027,
+# 3e7 steps (one set), shaping 1.5e7, seeds 0-5. Not committed. If it still scores 0, the missing signal is the
+# cause; if it learns, the lost transfer / 1-in-6 sampling in the joint pool is.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: palette-inversion2-solo-1e8-alert-every20-rnn-1030
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: palette_pool
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 100000000
+  REW_SHAPING_HORIZON:
+    value: 50000000
+  ENV_KWARGS.layout_mode:
+    value: periodic_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-palette-inversion2-solo-alert-every20-rnn-1030_train
+  WANDB_GROUP:
+    value: palette_pool
+  LAYOUT_REVISION:
+    value: palette-sets-1027
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.schedule_period=75
+  - ++ENV_KWARGS.transition_alert_scope=every
+  - ++ENV_KWARGS.transition_warning_steps=20
+  - ++ENV_KWARGS.pool_maps=palette_inversion_2
+  - ${args_no_hyphens}

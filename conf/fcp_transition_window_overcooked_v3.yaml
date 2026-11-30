@@ -17,6 +17,7 @@ EXPERIMENT_FOLDER: transition-window-${TRANSITION_OBSERVER}
 WANDB_GROUP: fcp-transition-window-${CONDITION}
 WANDB_TAGS:
   - FCP
+  -
   - transition-window-observer
   - observer-${TRANSITION_OBSERVER}
 RUN_NAME: fcp_rnn_${CONDITION}_observer-${TRANSITION_OBSERVER}_seed${SEED}

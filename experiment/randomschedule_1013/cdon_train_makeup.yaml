@@ -1,0 +1,52 @@
+# Randomly timed changes on the six benchmark kitchens, alert ON.
+# The benchmark changes the kitchen every 75 steps, 5 times in 450, so a
+# policy could tell when the next change comes from the clock or the task's
+# progress alone. Here an episode is 600 steps and its 5 changes are drawn
+# afresh every episode (layout_mode random_schedule): none in the first 50
+# steps, no two closer than 30, the last at least 30 before the end. The
+# kitchens alternate A -> B -> A ... as in the benchmark; the alert, when on,
+# is the benchmark's 20-step countdown and change mask.
+# Training config otherwise the 0921 campaign's (overcooked-v3-ippo-rnn-0921,
+# -observer-none-0921), launched the same way.
+# Makeup: distance_1 seed 0, whose cdon_train run (kp8b0r1b) was stopped when
+# worker09 was handed back at 18:15. 1 run.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: randomschedule-cdon-rnn-1013-makeup
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - distance_1
+  SEED:
+    values: [0]
+  ARCHITECTURE:
+    value: rnn
+  ENV_KWARGS.layout_mode:
+    value: random_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  RECORD_MAX_STEPS:
+    value: 600
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-randomschedule-ippo-cdon-rnn-1013_train
+  WANDB_GROUP:
+    value: random_schedule
+  LAYOUT_REVISION:
+    value: random-schedule-1013
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.schedule_honeymoon_steps=50
+  - ++ENV_KWARGS.schedule_min_gap=30
+  - ++ENV_KWARGS.schedule_tail_steps=30
+  - ${args_no_hyphens}

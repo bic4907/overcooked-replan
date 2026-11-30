@@ -1,0 +1,56 @@
+# Single-tile edits of Partition-0, Blackout-0 and Inversion-1, alert OFF.
+# Each cell is a benchmark kitchen with one edit at one place
+# (jaxmarl/environments/overcooked_v3/tile_effect_data.py); the schedule,
+# recipes and training config are the 0921 campaign's. The cells already
+# trained there are not repeated: the benchmark's own edits and split_0 r2c2,
+# outage_0 r3c8/r4c2/r4c4 are read from overcooked-v3-ippo-rnn-observer-none-0921 and overcooked-v3-ippo-rnn-perbutate-observer-none-0921.
+# 15 kitchens x 6 seeds = 90 runs.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: tileeffect-cdoff-rnn-1013
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: shift_diagnostic
+  ENV_KWARGS.layout:
+    values:
+      - te_v3_split_0_wall_r1c1
+      - te_v3_split_0_wall_r1c2
+      - te_v3_split_0_wall_r2c1
+      - te_v3_split_0_wall_r3c1
+      - te_v3_split_0_wall_r3c2
+      - te_v3_split_0_wall_r4c1
+      - te_v3_split_0_wall_r4c2
+      - te_v3_outage_0_drop_r1c8
+      - te_v3_outage_0_drop_r4c6
+      - te_v3_distance_1_flip_r1c0
+      - te_v3_distance_1_flip_r1c5
+      - te_v3_distance_1_flip_r1c7
+      - te_v3_distance_1_flip_r1c12
+      - te_v3_distance_1_swap_left
+      - te_v3_distance_1_swap_right
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ARCHITECTURE:
+    value: rnn
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-tileeffect-ippo-cdoff-rnn-1013_train
+  EXPERIMENT:
+    value: tile_effect
+  WANDB_GROUP:
+    value: tile_effect
+  LAYOUT_REVISION:
+    value: tile-effect-1013
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=none
+  - ++ENV_KWARGS.transition_observer=none
+  - ${args_no_hyphens}

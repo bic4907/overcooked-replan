@@ -1,0 +1,17 @@
+# 11-17 (user: sweeps on every GPU): the MEP populations, seed 30 per set
+program: outputs/monitor_scripts/sweep_job.sh
+name: train_mpp_a20_sweep_1117
+method: grid
+parameters:
+  job:
+    values:
+      - "mpp_a20:distance_2_family:30"
+      - "mpp_a20:distance_3_family:30"
+      - "mpp_a20:outage_2_family:30"
+      - "mpp_a20:outage_3_family:30"
+      - "mpp_a20:split_2_family:30"
+      - "mpp_a20:split_3_family:30"
+command:
+  - bash
+  - ${program}
+  - ${args_no_hyphens}

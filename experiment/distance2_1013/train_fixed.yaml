@@ -1,0 +1,29 @@
+# Inversion-2 (distance_2), a first look: one recurrent IPPO run with the alert
+# on, under the benchmark's fixed schedule: a change every 75 steps, 5 in 450.
+# 1 run.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: distance2-fixed-cdon-rnn-1013
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: distance_2
+  SEED:
+    values: [0]
+  ARCHITECTURE:
+    value: rnn
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-distance2-fixed-ippo-cdon-rnn-1013_train
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ${args_no_hyphens}

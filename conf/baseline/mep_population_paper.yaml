@@ -1,0 +1,49 @@
+# @package _global_
+# MEP stage 1 as its paper (Zhao et al., AAAI 2023, arXiv 2112.11701, app. D) and official code
+# (github.com/ruizhaogit/maximum_entropy_population_based_training: README stage-1 command and
+# human_aware_rl/pbt/pbt_model_pool_entropy_parallel.py) run it, on baselines/Population/pp_overcooked_v3.py
+# (11-27, user). Ours as for every method: the RNN actor-critic, the env (450-step episodes) and the step budget
+# (3e7 per member; TOTAL_TIMESTEPS / REW_SHAPING_HORIZON on the command line). mep_population.yaml (IPPO PPO settings,
+# update 0 / half / final) is kept.
+# 11-30 (user: JaxMARL has no MEP, so the paper; where it is silent, the official code / config): every value the
+# paper's app. D gives is taken from it (VF 0.1, 50 envs, 10 minibatches of 2000, 40000 steps a PPO iteration),
+# the others from the official config (ENT, lambda); UPDATE_EPOCHS is the user's 6 (below).
+# NB (11-27, code reading): in both TF codebases the PPO loss is built once, by create_model -> ppo2.learn() without
+# ent_coef / vf_coef / max_grad_norm, so the official runs silently kept learn()'s defaults ent_coef 0.0, vf_coef 0.5,
+# max_grad_norm 0.5 (baselines_utils.py create_model; later learn(model_fn=lambda **_: model) ignores the configured
+# values). The stated values are used here (user 11-30: ENT 0.5); ENT_COEF=0.0 VF_COEF=0.5 MAX_GRAD_NORM=0.5 on the
+# command line would reproduce what the official code effectively trained with.
+# 11-30: ALGORITHM MEP-POP (as FCP's population is IPPO-SP), so that the populations -- one per best-response seed,
+# seeds 0-9 like the best responses (palette_1103_args.sh mpo) -- never pass for the stage-2 runs (ALGORITHM MEP) in
+# a project's evaluation.
+ALGORITHM: MEP-POP
+PP_SIZE: 5            # app. D "population size is 5"; README POPULATION_SIZE=5
+PP_SELF_PLAY: true    # each member trains with itself (entropy_parallel.py:418, pairs (i, i))
+MEP_ALPHA: 0.01       # app. D: 0.01 in general (0.04 on Forced Coordination, not one of our kitchens; user 11-30: 0.01
+                      # on every set); README ENTROPY_POOL=0.01, ENT_VERSION=3
+LR: 0.0008            # app. D; README LR=8e-4; constant (ppo2.py:86 constfn, no LR_ANNEALING)
+ANNEAL_LR: false
+CLIP_EPS: 0.05        # app. D; entropy_parallel.py:212 CLIPPING (also the value clip, model.py:69)
+MAX_GRAD_NORM: 0.1    # app. D; entropy_parallel.py:209
+VF_COEF: 0.1          # app. D (user 11-30: the paper's; README command VF_COEF=0.5, entropy_parallel.py:200 default 0.1)
+ENT_COEF: 0.5         # not in the paper; entropy_parallel.py:188 ENTROPY (the official TF code trained with 0: NB above)
+GAE_LAMBDA: 0.98      # not in the paper; entropy_parallel.py:206 LAM
+GAMMA: 0.99           # app. D
+UPDATE_EPOCHS: 6      # user 11-30 ("다 6으로": the same 6 for MEP and PBT, UPD's paper value, between PBT's 8 and MEP's
+                      # README 5); not in the paper; entropy_parallel.py:182 STEPS_PER_UPDATE 8, README fixed_mdp 5
+# Batch (app. D: 50 parallel envs, 10 minibatches of 2000, PPO iteration 40000 env steps per pairing; i.e. one
+# 400-step episode on each of the 50 envs per PPO update = 20000, two updates per iteration). Here per member: 50 envs
+# (NUM_ENVS counts the population's, 5 x 50), one 450-step episode each per update (NUM_STEPS = the episode length;
+# 22500 env steps), 10 minibatches (NUM_MINIBATCHES counts the population's, 5 x 10) and an iteration of 2 updates
+# (45000 env steps a member). Both seats of a member's self-play envs are trained (official: one seat), so a
+# minibatch is 5 envs x 450 steps x 2 seats = 4500 samples (2250 a seat, the paper's 2000 x 450 / 400).
+NUM_ENVS: 250
+NUM_STEPS: 450
+NUM_MINIBATCHES: 50
+PPO_RUN_UPDATES: 2
+# Stage-2 partners: each member after iteration 1, the middle iteration and its best one (app. D "the beginner
+# model, the middle model, and the best model"; entropy_parallel.py:464-491); pp_overcooked_v3._mep_official_files.
+MEP_OFFICIAL_CHECKPOINTS: true
+CHECKPOINT_INIT: false
+CHECKPOINT_RETURNS: true
+CHECKPOINT_FRACTIONS: []

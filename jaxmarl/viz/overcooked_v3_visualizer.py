@@ -75,6 +75,8 @@ class OvercookedV3Visualizer:
         subdivs=3,
         seconds_per_step=DEFAULT_SECONDS_PER_STEP,
         transition_warning_steps=DEFAULT_TRANSITION_WARNING_STEPS,
+        countdown_numbers=True,
+        alert_lamp=False,
     ):
         if seconds_per_step <= 0:
             raise ValueError("seconds_per_step must be greater than zero")
@@ -86,6 +88,12 @@ class OvercookedV3Visualizer:
         self.subdivs = subdivs
         self.seconds_per_step = seconds_per_step
         self.transition_warning_steps = transition_warning_steps
+        # False: the alert is shown by colour alone (the orange frame on the
+        # changing tiles), with no step count on the tiles or in the caption.
+        self.countdown_numbers = countdown_numbers
+        # True: the alert is a lamp in a strip above the kitchen, lit orange
+        # while the alert is on; nothing is drawn on the tiles.
+        self.alert_lamp = alert_lamp
 
     def _lazy_init_window(self) -> Window:
         if self.window is None:
@@ -96,7 +104,7 @@ class OvercookedV3Visualizer:
         self._lazy_init_window().show(block=block)
 
     def _caption_with_countdown_steps(self, steps_remaining, caption=""):
-        if not 0 < steps_remaining <= self.transition_warning_steps:
+        if not self.countdown_numbers or not 0 < steps_remaining <= self.transition_warning_steps:
             return caption
         seconds_remaining = steps_remaining * self.seconds_per_step
         countdown = (
@@ -249,11 +257,34 @@ class OvercookedV3Visualizer:
 
     def _render_frame(self, state, agent_view_size=None):
         frame = np.asarray(self._render_state(state, agent_view_size))
+        if self.alert_lamp:
+            return self._with_alert_lamp(frame, state)
         return self._overlay_tile_countdown(frame, state)
+
+    def _with_alert_lamp(self, frame, state):
+        """The frame under a strip with the alert lamp: orange while the
+        alert is on, dark otherwise. Every frame gets the strip, so they keep
+        one size."""
+        from PIL import Image, ImageDraw
+
+        steps_remaining = int(np.asarray(state.steps_until_layout_change))
+        on = 0 < steps_remaining <= self.transition_warning_steps
+        strip = max(12, self.tile_size // 2 + 6)
+        height, width = frame.shape[:2]
+        image = Image.new("RGB", (width, height + strip), (40, 40, 40))
+        image.paste(Image.fromarray(np.asarray(frame, dtype=np.uint8)), (0, strip))
+        draw = ImageDraw.Draw(image)
+        r = (strip - 6) // 2
+        cx, cy = width // 2, strip // 2
+        draw.ellipse((cx - r, cy - r, cx + r, cy + r),
+                     fill=(255, 150, 0) if on else (70, 70, 70), outline=(20, 20, 20))
+        if on:
+            draw.rectangle((0, 0, width - 1, strip - 1), outline=(255, 150, 0), width=2)
+        return np.asarray(image)
 
     def _overlay_tile_countdown(self, frame, state):
         steps_remaining = int(np.asarray(state.steps_until_layout_change))
-        if not 0 < steps_remaining <= self.transition_warning_steps:
+        if not self.countdown_numbers or not 0 < steps_remaining <= self.transition_warning_steps:
             return frame
 
         from PIL import Image, ImageDraw, ImageFont
@@ -367,6 +398,9 @@ class OvercookedV3Visualizer:
         )
         blink_on = jnp.mod(state.steps_until_layout_change, 4) < 2
         visible_change_mask = state.layout_change_mask & warning_active & blink_on
+        if self.alert_lamp:
+            # The lamp above the kitchen carries the alert; the tiles stay plain.
+            visible_change_mask = jnp.zeros_like(visible_change_mask)
 
         # Render the whole grid
         img = self._render_grid(grid, highlight_mask, visible_change_mask)

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from baselines.IPPO import ippo_overcooked_v3
-from baselines.IPPO.eval_wandb_crossplay_overcooked_v3 import (
+from baselines.Eval.eval_wandb_crossplay_overcooked_v3 import (
     qualify_run_path,
     resolve_vmap_checkpoint,
     select_final_artifact,

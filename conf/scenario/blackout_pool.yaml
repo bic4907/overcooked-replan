@@ -1,0 +1,20 @@
+# @package _global_
+
+# Family pool (10-22, user): one policy over the family's training maps, a
+# map drawn per episode and at every change out of A one of the map's changes
+# T1/T2, drawn at random (jaxmarl/environments/overcooked_v3/layout_pools.py).
+# A pool runs only under a periodic or Bernoulli schedule.
+ENV_KWARGS:
+  layout: blackout_pool
+  max_steps: 600
+  random_agent_positions: false
+  layout_mode: periodic_schedule
+  schedule_period: 75
+  transition_alert_scope: every
+  transition_warning_steps: 20
+RECORD_MAX_STEPS: 600
+
+EXPERIMENT: resource_outage
+CONDITION: blackout_pool
+WANDB_GROUP: blackout_pool
+LAYOUT_REVISION: blackout-pool-outage013-T1T2-1022

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import jax
 import numpy as np
 
-from baselines.adaptation_metrics import (
+from baselines.common.adaptation_metrics import (
     adaptation_config_from_args,
     adaptation_result_metrics,
     canonical_phase_mapping,
@@ -15,12 +15,13 @@ from baselines.adaptation_metrics import (
 )
 
 try:
-    from baselines.IPPO import eval_wandb_crossplay_matrix_overcooked_v3 as matrix
+    from baselines.Eval import eval_wandb_crossplay_matrix_overcooked_v3 as matrix
 except ModuleNotFoundError as error:
     if error.name != "baselines":
         raise
     ippo_dir = Path(__file__).resolve().parents[1] / "IPPO"
     sys.path.insert(0, str(ippo_dir))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Eval"))  # the shared evaluation scripts
     import eval_wandb_crossplay_matrix_overcooked_v3 as matrix
 
 try:

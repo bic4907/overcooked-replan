@@ -1,0 +1,61 @@
+# FCP on the alert-window setting p = 1% (10-16, user): the same kitchens and
+# episodes as experiment/bernoulli_1014/hm50each_p01_alert_window_train*.yaml --
+# 600 steps, 0 still steps at the start and after every change, then each step
+# changes with probability 1%; the alert on from the end of the still stretch
+# until the change (alert_window). Six benchmark kitchens and distance_2, 6 seeds.
+# This setting's population lives under saves/fcp_bernoulli_1016/p01/population alone, so no
+# best response can pick up partners of another setting (same observation width).
+# Step 3. Seed-wise cross-play of the step-2 FCP agents, as the IPPO evals.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: bernoulli-hm50each-p01-fcp-eval-1016
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    values:
+      - split_0
+      - split_1
+      - outage_0
+      - outage_1
+      - distance_0
+      - distance_1
+      - distance_2
+  algorithms:
+    value: FCP
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 600
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-bernoulli-hm50each-p01-fcp-alert-window-rnn-1016_eval
+  workers-per-gpu:
+    value: 4
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-bernoulli-hm50each-p01-fcp-alert-window-rnn-1016_train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - ${args_no_equals}

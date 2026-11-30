@@ -1,0 +1,68 @@
+# Ten-seed evaluation of the V2 cdon arm: self-play and cross-play over
+# seeds 0-9 of every kitchen, scored under the observer gate the arm trained
+# with. Run only after the seeds 6-9 training sweep has finished. 15 runs.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: v2-cdon-eval-10seed
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  algorithms:
+    value: IPPO-RNN-cdon
+  layout:
+    values:
+      - rs_v2_demo_cook_simple_block
+      - rs_v2_demo_cook_simple_remove
+      - rs_v2_demo_cook_simple_swap
+      - rs_v2_demo_cook_wide_block
+      - rs_v2_demo_cook_wide_remove
+      - rs_v2_demo_cook_wide_swap
+      - rs_v2_grounded_coord_ring_block
+      - rs_v2_grounded_coord_ring_remove
+      - rs_v2_grounded_coord_ring_swap
+      - rs_v2_test_time_simple_block
+      - rs_v2_test_time_simple_remove
+      - rs_v2_test_time_simple_swap
+      - rs_v2_test_time_wide_block
+      - rs_v2_test_time_wide_remove
+      - rs_v2_test_time_wide_swap
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  adaptation-window:
+    value: 30
+  adaptation-horizon:
+    value: 75
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  workers-per-gpu:
+    value: 4
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v2map-ippo-cdon-rnn-0918_eval10
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v2map-ippo-cdon-rnn-0918_train
+  - --seeds
+  - "0"
+  - "1"
+  - "2"
+  - "3"
+  - "4"
+  - "5"
+  - "6"
+  - "7"
+  - "8"
+  - "9"
+  - ${args_no_equals}

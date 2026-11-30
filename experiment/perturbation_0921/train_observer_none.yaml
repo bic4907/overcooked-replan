@@ -1,0 +1,42 @@
+# Recurrent IPPO on the twelve single-edit kitchens, observer gate = none.
+# Launched the way the observer-a runs were: the base IPPO config with the
+# architecture switched to rnn and the gate set by override, so runs are named
+# ippo_rnn_<kitchen>_seed<n> and carry ALGORITHM=IPPO. 12 kitchens x 6 seeds.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: ippo-rnn-perturbation-observer-none-0921
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    values:
+      - split_block_center
+      - split_block_left
+      - split_block_right
+      - split_block_up
+      - outage_drop_plate
+      - outage_drop_serve
+      - outage_drop_onion
+      - outage_drop_pot
+      - distance_far_1
+      - distance_far_2
+      - distance_far_3
+      - distance_far_4
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-ippo-rnn-perbutate-observer-none-0921_train
+  ARCHITECTURE:
+    value: rnn
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=none
+  - ++ENV_KWARGS.transition_observer=none
+  - ${args_no_hyphens}

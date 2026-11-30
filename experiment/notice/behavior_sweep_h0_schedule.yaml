@@ -1,0 +1,42 @@
+# Figure 6's return panels, H0 knowing the schedule: as behavior_sweep_h0.yaml
+# but H0 plans on the kitchen actually in play, so after a boundary it works
+# the changed kitchen as it would any other; only the warning (countdown and
+# change mask) is hidden from it. The 'static' H0 of the first sweep planned
+# on phase A throughout and stalled in every phase B (split_0 Drop 0.92). One run per (kitchen, baseline): each of the
+# ten training seeds in both seats over sixteen episode keys, three rollouts
+# apiece (notice, no-notice control, second no-notice stream).
+# 6 kitchens x 2 baselines = 12 runs. Files: behavior_<layout>_<arm>_h0_schedule.*
+entity: cilab-overcooked
+project: overcooked-v3-notice-return-h0sched-1006
+program: experiment/notice/behavior_as_notice.py
+name: notice-return-h0sched-1006
+method: grid
+metric:
+  goal: minimize
+  name: drop_notice
+
+parameters:
+  layout:
+    values: [split_0, split_1, outage_0, outage_1, distance_0, distance_1]
+  arm:
+    values: [rnn, fcp]
+  partner:
+    value: h0
+  partner-knowledge:
+    value: schedule
+  seeds:
+    value: 10
+  min-seeds:
+    value: 6
+  episodes:
+    value: 16
+  entity:
+    value: cilab-overcooked
+  project:
+    value: overcooked-v3-notice-return-h0sched-1006
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - ${args_no_equals}

@@ -1,0 +1,33 @@
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: ippo-cnn-blackout
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+# Step 6. Feed-forward IPPO, the arm the earlier Blackout sweep skipped.
+parameters:
+  scenario:
+    values:
+      - outage_0
+      - outage_1
+  TRANSITION_OBSERVER:
+    value: both
+  SEED:
+    values: [0, 1, 2, 3, 4, 5]
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-ippo-cnn-blackout_train
+  SAVES_DIR:
+    value: saves/blackout/ippo_cnn
+  recording:
+    value: disabled
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - --config-name
+  - ippo_cnn_transition_window_overcooked_v3
+  - ${args_no_hyphens}

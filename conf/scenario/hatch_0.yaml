@@ -1,0 +1,12 @@
+# @package _global_
+
+ENV_KWARGS:
+  layout: hatch_0
+  max_steps: 450
+  random_agent_positions: false
+RECORD_MAX_STEPS: 450
+
+EXPERIMENT: hatch
+CONDITION: hatch_0
+WANDB_GROUP: hatch
+LAYOUT_REVISION: hatch-1022

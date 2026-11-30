@@ -1,0 +1,52 @@
+# Self-play and cross-play of the observer=none policies on their own
+# kitchens. Run only after the training sweep has finished. 12 runs.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: ippo-rnn-perturbation-observer-none-0921-xp
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  algorithms:
+    value: IPPO
+  layout:
+    values:
+      - split_block_center
+      - split_block_left
+      - split_block_right
+      - split_block_up
+      - outage_drop_plate
+      - outage_drop_serve
+      - outage_drop_onion
+      - outage_drop_pot
+      - distance_far_1
+      - distance_far_2
+      - distance_far_3
+      - distance_far_4
+  transition-observer:
+    value: none
+  episodes:
+    value: 20
+  max-steps:
+    value: 450
+  workers-per-gpu:
+    value: 8
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-ippo-rnn-perbutate-observer-none-0921_test
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-ippo-rnn-perbutate-observer-none-0921_train
+  - --seeds
+  - "0"
+  - "1"
+  - "2"
+  - "3"
+  - "4"
+  - "5"
+  - ${args_no_equals}

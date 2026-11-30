@@ -1,0 +1,54 @@
+# 11-01 05:3x (no answer; ENT_COEF 0.01 did not fix the BR x BR collapse): the population also keeps a near-initial
+# snapshot (2%), so the best responses meet partners that do not start cooking for them. BR ENT_COEF 0.01. All on aica,
+# population and BR on the same GPU (GPU0 seeds 0,2,4 / GPU1 seeds 1,3,5; BR 6-9 on either). Not committed.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: palette-sets-fcp-early-population-1027-b
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: palette_pool
+  SEED:
+    values: [1, 3, 5]
+  ARCHITECTURE:
+    value: rnn
+  TOTAL_TIMESTEPS:
+    value: 180000000
+  REW_SHAPING_HORIZON:
+    value: 90000000
+  ENV_KWARGS.layout_mode:
+    value: periodic_schedule
+  ENV_KWARGS.max_steps:
+    value: 600
+  recording:
+    value: disabled
+  ENTITY:
+    value: cilab-overcooked
+  WANDB_GROUP:
+    value: palette_pool
+  LAYOUT_REVISION:
+    value: palette-sets-1027
+  ALGORITHM:
+    value: IPPO-SP
+  CHECKPOINT_FRACTIONS:
+    value: [0.02, 0.1, 0.5, 1.0]
+  upload_final_checkpoint:
+    value: false
+  SAVES_DIR:
+    value: saves/fcp_palette_early_1101/population
+  PROJECT:
+    value: overcooked-v3-palette-sets-fcp-early-alert-every20-rnn-1101_population
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ++ENV_KWARGS.schedule_period=75
+  - ++ENV_KWARGS.transition_alert_scope=every
+  - ++ENV_KWARGS.transition_warning_steps=20
+  - ${args_no_hyphens}

@@ -4,7 +4,7 @@ W&B 학습 project에서 checkpoint artifact를 자동으로 가져와 self-play
 cross-play(XP) ordered matrix를 평가한다. 사용자용 실행 파일은 다음과 같다.
 
 ```text
-baselines/IPPO/eval_crossplay_overcooked_v3.py
+baselines/Eval/eval_crossplay_overcooked_v3.py
 ```
 
 ## 1. 준비
@@ -30,7 +30,7 @@ export MPLCONFIGDIR=/tmp
 각각 1 episode, 2 step만 평가한다. W&B evaluation run은 만들지 않는다.
 
 ```bash
-python -u baselines/IPPO/eval_crossplay_overcooked_v3.py \
+python -u baselines/Eval/eval_crossplay_overcooked_v3.py \
   cilab-overcooked/overcooked-v3-ippo_train \
   --algorithms IPPO \
   --layout outage_0 \
@@ -49,7 +49,7 @@ python -u baselines/IPPO/eval_crossplay_overcooked_v3.py \
 한 맵에서 seed 0부터 5까지 평가하고 별도 W&B project에 결과를 기록한다.
 
 ```bash
-python -u baselines/IPPO/eval_crossplay_overcooked_v3.py \
+python -u baselines/Eval/eval_crossplay_overcooked_v3.py \
   cilab-overcooked/overcooked-v3-ippo_train \
   --algorithms IPPO \
   --layout split_0 \
@@ -68,7 +68,7 @@ sweep처럼 맵마다 별도의 W&B run으로 실행한다.
 `--gpus` 뒤에 사용할 CUDA device ID를 공백으로 나열한다.
 
 ```bash
-python -u baselines/IPPO/eval_crossplay_overcooked_v3.py \
+python -u baselines/Eval/eval_crossplay_overcooked_v3.py \
   cilab-overcooked/overcooked-v3-ippo_train \
   --algorithms IPPO \
   --layout split_0 \
@@ -88,7 +88,7 @@ runtime을 재사용한다. 부모
 한 worker가 GPU를 충분히 사용하지 못하면 GPU당 instance 수를 늘릴 수 있다.
 
 ```bash
-python -u baselines/IPPO/eval_crossplay_overcooked_v3.py \
+python -u baselines/Eval/eval_crossplay_overcooked_v3.py \
   cilab-overcooked/overcooked-v3-ippo_train \
   --algorithms IPPO \
   --layout split_0 \
@@ -168,7 +168,7 @@ artifact 안의 모든 최종 vmap policy를 20 episodes, 450 max steps로 평�
 학습 run의 W&B config `ALGORITHM` 값 또는 tag가 알고리즘 이름과 일치해야 한다.
 
 ```bash
-python -u baselines/IPPO/eval_crossplay_overcooked_v3.py \
+python -u baselines/Eval/eval_crossplay_overcooked_v3.py \
   cilab-overcooked/overcooked-v3-ippo_train \
   --algorithms IPPO \
   --layout split_0 \
@@ -206,7 +206,7 @@ SP-XP_gap   = SP - XP
 처음부터 고정된 `--output-dir`을 사용한다.
 
 ```bash
-python -u baselines/IPPO/eval_crossplay_overcooked_v3.py \
+python -u baselines/Eval/eval_crossplay_overcooked_v3.py \
   cilab-overcooked/overcooked-v3-ippo_train \
   --algorithms IPPO \
   --layout split_0 \
@@ -247,7 +247,7 @@ pair와 별개로 다시 계산한다.
 전체 인자는 다음 명령으로 확인한다.
 
 ```bash
-python baselines/IPPO/eval_crossplay_overcooked_v3.py --help
+python baselines/Eval/eval_crossplay_overcooked_v3.py --help
 ```
 
 ## 9. 결과
@@ -312,7 +312,7 @@ project의 최신 matrix를 가져와 옆으로 배치한다. 기본은 training
 영상을 선택하고, seed 0에 영상이 없을 때만 최신 완료 run으로 fallback한다.
 
 ```bash
-python -u baselines/IPPO/build_wandb_role_scenario_report.py \
+python -u baselines/Eval/build_wandb_role_scenario_report.py \
   --entity cilab-overcooked \
   --training-project overcooked-v3-ippo_train \
   --crossplay-project overcooked-v3-ippo_eval \

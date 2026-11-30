@@ -76,13 +76,14 @@ def test_default_observation_adds_countdown_and_layout_change_mask():
 
     assert state.grid.shape == (env.height, env.width, 3)
     assert obs["agent_0"].shape == (env.height, env.width, 31)
+    first_change = int(env.phase_durations[0])
     assert state.layout_index.item() == 0
-    assert state.steps_until_layout_change.item() == 150
+    assert state.steps_until_layout_change.item() == first_change
     assert jnp.all(obs["agent_0"][..., -2] == 0.0)
     assert jnp.all(obs["agent_0"][..., -1] == 0.0)
     assert jnp.any(state.layout_change_mask)
 
-    warning_state = state.replace(step=jnp.array(130))
+    warning_state = state.replace(step=jnp.array(first_change - env.transition_warning_steps))
     warning_obs = env.get_obs(warning_state)
     assert jnp.all(warning_obs["agent_0"][..., -2] == 1.0)
     assert jnp.array_equal(
@@ -152,7 +153,7 @@ def test_layout_change_mask_can_be_disabled_independently():
         include_layout_change_mask=False,
     )
     _, state = env.reset(jax.random.PRNGKey(0))
-    obs = env.get_obs(state.replace(step=jnp.array(130)))
+    obs = env.get_obs(state.replace(step=env.phase_durations[0] - env.transition_warning_steps))
 
     assert env.obs_shape == (env.height, env.width, 30)
     assert jnp.all(obs["agent_0"][..., -1] == 1.0)
@@ -165,7 +166,7 @@ def test_featurized_observation_appends_countdown_and_flat_change_mask():
         observation_type=ObservationType.FEATURIZED,
     )
     _, state = env.reset(jax.random.PRNGKey(0))
-    state = state.replace(step=jnp.array(130))
+    state = state.replace(step=env.phase_durations[0] - env.transition_warning_steps)
     obs = env.get_obs(state)
     agent_obs = obs["agent_0"]
     mask_size = env.height * env.width
@@ -353,6 +354,7 @@ def test_jitted_step_reports_v2_reward_and_dynamic_layout_info():
     assert "__all__" in dones
     assert set(infos) == {
         "shaped_reward",
+        "individual_reward",
         "layout_index",
         "layout_changed",
         "recipe_changed",

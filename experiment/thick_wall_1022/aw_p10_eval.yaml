@@ -1,0 +1,55 @@
+# Partition with a three-thick wall (3-3-3-1: one-cell doorway, the only hand-over point when closed), split_thick_0/1 (10-22, user). p = 10%.
+# Alert-window RNN: cross-play over seeds 0-9, 2 kitchens = 2 runs.
+# Layouts appended to dynamic_layout_data.py, design in outputs/new_maps_1022/DESIGN.md. Not committed.
+program: baselines/Eval/eval_crossplay_overcooked_v3.py
+name: bernoulli-hm50each-p10-alert-window-eval-thickwall-10seed
+method: grid
+metric:
+  goal: maximize
+  name: XP
+
+parameters:
+  layout:
+    values:
+      - split_thick_0
+      - split_thick_1
+  algorithms:
+    value: IPPO
+  transition-observer:
+    value: both
+  episodes:
+    value: 20
+  max-steps:
+    value: 600
+  adaptation-horizon:
+    value: 75
+  adaptation-window:
+    value: 30
+  drop-baseline-window:
+    value: 60
+  drop-horizon:
+    value: 60
+  entity:
+    value: cilab-overcooked
+  output-project:
+    value: cilab-overcooked/overcooked-v3-bernoulli-hm50each-p10-ippo-alert-window-rnn-1015_eval
+  workers-per-gpu:
+    value: 4
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - cilab-overcooked/overcooked-v3-bernoulli-hm50each-p10-ippo-alert-window-rnn-1015_train
+  - --seeds
+  - '0'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - '6'
+  - '7'
+  - '8'
+  - '9'
+  - ${args_no_equals}

@@ -1,0 +1,49 @@
+# 11-20 (user): piece B of the hierarchical agent, the coordination-preparation policy
+# (baselines/HighLevel/prep_train.py). Env and network sizes come from the frozen baseline IPPO-RNN runs of SET
+# (alert-20, palette_pool A + B-E, 450 steps) at run time. One update = one 450-step episode per env.
+SET: split_2_family
+FROZEN_COND: alert-20
+FROZEN_SEEDS: [0, 1, 2, 3, 4, 5, 6]   # 11-20 user: IPPO seeds 0-6 train, 7-9 kept for evaluation
+PARTNER_GROUPS: 8              # env groups; each draws an ego seed and a partner seed per episode
+PARTNER_OTHER_SEED: false      # true: the partner is never the ego's own seed
+INIT_FROM_IPPO: true           # start as IPPO seed INIT_SEED (critic heads fresh)
+INIT_SEED: null                # null: FROZEN_SEEDS[SEED % len]
+EGO_INIT_SEED_ONLY: true       # 11-23: the ego outside the windows is IPPO seed INIT_SEED (the network the window policy starts from), so the gain starts at 0
+
+POST_STEPS: 75                 # 11-20 user: the team score until the next change (75 steps) pays each window (-1: until the next window / episode end)
+REWARD_SCALE: 0.05             # 1/20: in soups
+COUNTERFACTUAL: true           # also play the same episodes with IPPO in the windows (logs the gain)
+REWARD_BASELINE: none          # none | counterfactual (pay score - IPPO's score)
+
+LR: 0.00025
+ANNEAL_LR: true
+LR_WARMUP: 0.05
+NUM_ENVS: 256
+UPDATE_EPOCHS: 4
+NUM_MINIBATCHES: 16            # over the 5 * NUM_ENVS window sequences
+TOTAL_TIMESTEPS: 2e7           # env steps of the preparation run (the counterfactual run doubles the compute)
+CLIP_EPS: 0.2
+ENT_COEF: 0.01
+GAMMA: 0.99
+GAE_LAMBDA: 0.95
+VF_COEF: 0.5
+MAX_GRAD_NORM: 0.25
+ACTIVATION: relu
+FC_DIM_SIZE: 128
+GRU_HIDDEN_DIM: 128
+SEED: 0
+NUM_SEEDS: 1
+LOG_INTERVAL: 10
+
+ALGORITHM: HL_PREP
+ARCHITECTURE: rnn
+SAVES_DIR: saves/highlevel_1120/prep
+upload_final_checkpoint: true
+ENTITY: ${oc.env:WANDB_ENTITY,cilab-overcooked}
+PROJECT: ${oc.env:WANDB_PROJECT,overcooked-v3-palette-1103-alert-20-hl-train}
+wandb_mode: ${oc.env:WANDB_MODE,online}
+WANDB_GROUP: hl_prep
+WANDB_TAGS: []
+RUN_NAME: null
+RUN_NAME_SUFFIX: ""             # 11-24: appended to the run name (variants of one set x seed)
+NOTES: null

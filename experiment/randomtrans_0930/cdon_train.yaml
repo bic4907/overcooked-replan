@@ -1,0 +1,59 @@
+# Random-placement controls for the six benchmark kitchens, alert ON.
+# Each cell is a benchmark kitchen with its designed edit moved to a random
+# spot (jaxmarl/environments/overcooked_v3/random_placement_data.py); the
+# schedule, recipes and training config are the 0921 campaign's, so the cells
+# read against overcooked-v3-ippo-rnn-0921.
+# Needs the random_placement_data layouts on the host.
+# 18 kitchens x 10 seeds = 180 runs.
+program: baselines/IPPO/ippo_overcooked_v3.py
+name: randomtrans-cdon-rnn-0930
+method: grid
+metric:
+  goal: maximize
+  name: train/episode_return
+
+parameters:
+  scenario:
+    value: shift_diagnostic
+  ENV_KWARGS.layout:
+    values:
+      - rs_v3_split_0_block0
+      - rs_v3_split_0_block1
+      - rs_v3_split_0_block2
+      - rs_v3_split_1_block0
+      - rs_v3_split_1_block1
+      - rs_v3_split_1_block2
+      - rs_v3_outage_0_remove_ingredient
+      - rs_v3_outage_0_remove_pot
+      - rs_v3_outage_0_remove_serve
+      - rs_v3_outage_1_remove_ingredient
+      - rs_v3_outage_1_remove_pot
+      - rs_v3_outage_1_remove_serve
+      - rs_v3_distance_0_move0
+      - rs_v3_distance_0_move1
+      - rs_v3_distance_0_move2
+      - rs_v3_distance_1_swap0
+      - rs_v3_distance_1_swap1
+      - rs_v3_distance_1_swap2
+  SEED:
+    values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  ARCHITECTURE:
+    value: rnn
+  ENTITY:
+    value: cilab-overcooked
+  PROJECT:
+    value: overcooked-v3-randomtrans-ippo-cdon-rnn-0930_train
+  EXPERIMENT:
+    value: random_transition
+  WANDB_GROUP:
+    value: random_transition
+  LAYOUT_REVISION:
+    value: random-placement-0930
+
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - +TRANSITION_OBSERVER=both
+  - ++ENV_KWARGS.transition_observer=both
+  - ${args_no_hyphens}
